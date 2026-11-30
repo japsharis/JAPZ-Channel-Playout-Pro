@@ -7,6 +7,8 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using System.Windows.Media.Imaging;
+using System.Globalization;
 using Microsoft.Win32;
 
 namespace JAPZ.Studio;
@@ -16,6 +18,7 @@ public class ChannelProfile {
  public string Output {get;set;}="udp://127.0.0.1:5000";
  public string Logo {get;set;}="";
  public string Ticker {get;set;}="";
+ public string Backup {get;set;}=""; public bool Loop {get;set;}=true; public double Volume {get;set;}=1; public string LogoGeometry {get;set;}="1098,22,160"; public double LogoOpacity {get;set;}=1; public string TickerStyle {get;set;}="30,90"; public string TickerColors {get;set;}="white,black@0.7"; public bool Reverse {get;set;} public List<string> Library {get;set;}=new();
  public List<string> Files {get;set;}=new();
  public List<TimedEvent> Schedule {get;set;}=new();
  public override string ToString()=>Name;
@@ -24,15 +27,16 @@ public class TimedEvent {
  public string Time {get;set;}="18:00";
  public string Type {get;set;}="Montage";
  public string Value {get;set;}="";
- public string Display=>$"{Time}   |   {Type}   |   {Value}";
+ public string Day {get;set;}="Daily"; public int Duration {get;set;} public int Repeat {get;set;}=1;
+ public string Display=>$"{Day} {Time} | {Type} | {Duration}s x{Repeat} | {Value}";
 }
 public partial class MainWindow : Window {
- readonly string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V3");
+ readonly string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V4");
  readonly List<ChannelProfile> profiles=new();
  readonly Dictionary<ChannelProfile,ChannelRun> running=new();
  readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(1)};
  string ffmpeg="";
- bool loading=false;
+ bool loading=true; bool seeking; readonly Dictionary<string,TimeSpan> durations=new(); Window? programFull; Image? fullImage;
  ChannelProfile? selected;
  sealed class ChannelRun {
   public Process? Process;
@@ -40,7 +44,7 @@ public partial class MainWindow : Window {
   public string Clip="";
   public DateTime Started;
   public string LastError="";
-  public bool Skip;
+  public bool Skip; public string Frame=""; public bool Emergency; public bool BackupUsed; public TimedEvent? RepeatEvent; public int Repeats; public TimeSpan Duration;
   public HashSet<string> PlayedEvents=new();
  }
  public MainWindow(){
@@ -48,10 +52,10 @@ public partial class MainWindow : Window {
   Directory.CreateDirectory(directory);
   ffmpeg=Path.Combine(AppContext.BaseDirectory,"bin","ffmpeg.exe");
   EngineStatus.Text=File.Exists(ffmpeg)?"FFmpeg bundled and ready":"FFmpeg is missing from the installer";
-  try {var file=Path.Combine(directory,"channels.json");if(File.Exists(file)) profiles.AddRange(JsonSerializer.Deserialize<List<ChannelProfile>>(File.ReadAllText(file))??new());} catch(Exception ex){Diagnostic.Text="Configuration error: "+ex.Message;}
+  try {var file=Path.Combine(directory,"channels.json");if(!File.Exists(file)) file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V3","channels.json");if(File.Exists(file)) profiles.AddRange(JsonSerializer.Deserialize<List<ChannelProfile>>(File.ReadAllText(file))??new());} catch(Exception ex){Diagnostic.Text="Configuration error: "+ex.Message;}
   if(profiles.Count==0) profiles.Add(new ChannelProfile{Name="JAPZ TV HD"});
   foreach(var p in profiles) Channels.Items.Add(p);
-  Channels.SelectedIndex=0; EventType.SelectedIndex=0;
+  loading=false; Channels.SelectedIndex=0; EventType.SelectedIndex=0;
   timer.Tick+=Timer_Tick; timer.Start();
   Closing+=(_,_)=>{foreach(var r in running.Values) StopProcess(r);};
  }
@@ -62,15 +66,15 @@ public partial class MainWindow : Window {
   selected=Channels.SelectedItem as ChannelProfile;
   loading=true;
   Playlist.ItemsSource=null;Events.ItemsSource=null;
-  if(selected!=null){ChannelName.Text=selected.Name;OutputUrl.Text=selected.Output;LogoPath.Text=selected.Logo;TickerText.Text=selected.Ticker;RefreshLists();}
+  if(selected!=null){ChannelName.Text=selected.Name;OutputUrl.Text=selected.Output;LogoPath.Text=selected.Logo;TickerText.Text=selected.Ticker;BackupPath.Text=selected.Backup;LoopPlaylist.IsChecked=selected.Loop;OutputVolume.Text=selected.Volume.ToString(CultureInfo.InvariantCulture);LogoGeometry.Text=selected.LogoGeometry;LogoOpacity.Text=selected.LogoOpacity.ToString(CultureInfo.InvariantCulture);TickerStyle.Text=selected.TickerStyle;TickerColors.Text=selected.TickerColors;TickerReverse.IsChecked=selected.Reverse;RefreshLists();}
   loading=false;UpdateStatus();
  }
- void RefreshLists(){if(selected==null)return;Playlist.ItemsSource=null;Playlist.ItemsSource=selected.Files.Select(f=>new MediaItem(f)).ToList();Events.ItemsSource=null;Events.ItemsSource=selected.Schedule.ToList();}
- record MediaItem(string Path){public string Name=>System.IO.Path.GetFileName(Path);}
- void ApplyFields(){if(selected==null)return;selected.Name=ChannelName.Text.Trim();selected.Output=OutputUrl.Text.Trim();selected.Logo=LogoPath.Text.Trim();selected.Ticker=TickerText.Text;}
+ void RefreshLists(){if(selected==null)return;Playlist.ItemsSource=null;Playlist.ItemsSource=selected.Files.Select(f=>new MediaItem(f,DurationOf(f))).ToList();Events.ItemsSource=null;Events.ItemsSource=selected.Schedule.ToList();RefreshLibrary();}
+ record MediaItem(string Path,TimeSpan Duration){public string Name=>System.IO.Path.GetFileName(Path); public string Display=>$"{Name}  {Duration:hh\\:mm\\:ss}";}
+ void ApplyFields(){if(selected==null)return;selected.Name=ChannelName.Text.Trim();selected.Output=OutputUrl.Text.Trim();selected.Logo=LogoPath.Text.Trim();selected.Ticker=TickerText.Text;selected.Backup=BackupPath.Text;selected.Loop=LoopPlaylist.IsChecked==true;selected.Volume=Number(OutputVolume.Text,1,0,1);selected.LogoGeometry=LogoGeometry.Text;selected.LogoOpacity=Number(LogoOpacity.Text,1,0,1);selected.TickerStyle=TickerStyle.Text;selected.TickerColors=TickerColors.Text;selected.Reverse=TickerReverse.IsChecked==true;}
  void Save_Click(object sender,RoutedEventArgs e){if(selected==null)return;ApplyFields();SaveData();Channels.Items.Refresh();Diagnostic.Text="Channel settings saved.";}
  void NewChannel_Click(object sender,RoutedEventArgs e){ApplyFields();var p=new ChannelProfile{Name="JAPZ Channel "+(profiles.Count+1),Output="udp://127.0.0.1:"+(5000+profiles.Count)};profiles.Add(p);Channels.Items.Add(p);Channels.SelectedItem=p;SaveData();}
- void Import_Click(object sender,RoutedEventArgs e){if(selected==null)return;var d=new OpenFileDialog{Multiselect=true,Filter="Video files|*.mp4;*.mkv;*.mov;*.avi;*.ts;*.mxf;*.webm|All files|*.*"};if(d.ShowDialog()==true){selected.Files.AddRange(d.FileNames);RefreshLists();SaveData();}}
+ void Import_Click(object sender,RoutedEventArgs e){if(selected==null)return;var d=new OpenFileDialog{Multiselect=true,Filter="Video files|*.mp4;*.mkv;*.mov;*.avi;*.ts;*.mxf;*.webm|All files|*.*"};if(d.ShowDialog()==true){ImportFiles(d.FileNames);}}
  int SelectedIndex=>Playlist.SelectedIndex;
  void Remove_Click(object sender,RoutedEventArgs e){if(selected!=null&&SelectedIndex>=0){selected.Files.RemoveAt(SelectedIndex);RefreshLists();SaveData();}}
  void Up_Click(object sender,RoutedEventArgs e)=>Move(-1);
@@ -78,7 +82,7 @@ public partial class MainWindow : Window {
  void Move(int delta){if(selected==null)return;var i=SelectedIndex;var j=i+delta;if(i<0||j<0||j>=selected.Files.Count)return;(selected.Files[i],selected.Files[j])=(selected.Files[j],selected.Files[i]);RefreshLists();Playlist.SelectedIndex=j;SaveData();}
  void Playlist_SelectionChanged(object sender,SelectionChangedEventArgs e) { }
  void Monitor_Failed(object sender,ExceptionRoutedEventArgs e){Diagnostic.Text="Video monitor: "+e.ErrorException.Message;}
- void Preview_Click(object sender,RoutedEventArgs e){var m=Playlist.SelectedItem as MediaItem;if(m==null)return;try{Preview.Stop();Preview.Source=new Uri(m.Path);Preview.Play();Diagnostic.Text="Previewing "+m.Name;}catch(Exception ex){Diagnostic.Text=ex.Message;}}
+ void Preview_Click(object sender,RoutedEventArgs e){var m=Playlist.SelectedItem as MediaItem ?? Library.SelectedItem as MediaItem;if(m==null)return;try{Preview.Stop();Preview.Source=new Uri(m.Path);Preview.Play();Diagnostic.Text="Previewing "+m.Name;}catch(Exception ex){Diagnostic.Text=ex.Message;}}
  void PreviewStop_Click(object sender,RoutedEventArgs e){Preview.Stop();}
  void Logo_Click(object sender,RoutedEventArgs e){var d=new OpenFileDialog{Filter="PNG logo|*.png|Images|*.png;*.jpg;*.jpeg"};if(d.ShowDialog()==true)LogoPath.Text=d.FileName;}
  void EventFile_Click(object sender,RoutedEventArgs e){var d=new OpenFileDialog{Filter="Media and images|*.mp4;*.mov;*.mkv;*.png;*.jpg;*.jpeg|All files|*.*"};if(d.ShowDialog()==true)EventValue.Text=d.FileName;}
@@ -87,7 +91,7 @@ public partial class MainWindow : Window {
   if(!TimeSpan.TryParseExact(EventTime.Text,"hh\\:mm",null,out _)){Diagnostic.Text="Use HH:MM, e.g. 18:30";return;}
   var type=(EventType.SelectedItem as ComboBoxItem)?.Content.ToString()??"Montage";
   if(string.IsNullOrWhiteSpace(EventValue.Text)){Diagnostic.Text="Select a file or enter text";return;}
-  selected.Schedule.Add(new TimedEvent{Time=EventTime.Text,Type=type,Value=EventValue.Text.Trim()});RefreshLists();SaveData();
+  selected.Schedule.Add(new TimedEvent{Time=EventTime.Text,Type=type,Value=EventValue.Text.Trim(),Day=EventDay.Text.Trim(),Duration=(int)Number(EventDuration.Text,0,0,86400),Repeat=(int)Number(EventRepeat.Text,1,1,100)});RefreshLists();SaveData();
  }
  void RemoveEvent_Click(object sender,RoutedEventArgs e){if(selected!=null&&Events.SelectedItem is TimedEvent ev){selected.Schedule.Remove(ev);RefreshLists();SaveData();}}
  void Start_Click(object sender,RoutedEventArgs e){
@@ -97,7 +101,7 @@ public partial class MainWindow : Window {
   if(selected.Files.Count==0){Diagnostic.Text="Import a video first";return;}
   var r=new ChannelRun();try{Launch(selected,r);running[selected]=r;UpdateStatus();}catch(Exception ex){Diagnostic.Text="Cannot start: "+ex.Message;}
  }
- void Stop_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.Remove(selected,out var r)){StopProcess(r);Program.Stop();UpdateStatus();}}
+ void Stop_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.Remove(selected,out var r)){StopProcess(r);Log(selected.Name+" STOP");ProgramFrame.Source=null;UpdateStatus();}}
  void Next_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.TryGetValue(selected,out var r)){r.Skip=true;StopProcess(r);}}
  static void StopProcess(ChannelRun r){try{if(r.Process!=null&&!r.Process.HasExited)r.Process.Kill(entireProcessTree:true);}catch{}}
  void Timer_Tick(object? sender,EventArgs e){
@@ -105,43 +109,50 @@ public partial class MainWindow : Window {
   foreach(var (c,r) in running.ToArray()){
    try{
     if(r.Process==null||r.Process.HasExited){
-     if(!r.Skip&&r.Process!=null&&r.Process.ExitCode!=0)throw new Exception("Encoder exited with code "+r.Process.ExitCode+". Check the log.");
+     if(!r.Skip&&r.Process!=null&&r.Process.ExitCode!=0){Log(c.Name+" encoder error "+r.Process.ExitCode);if(!r.BackupUsed&&File.Exists(c.Backup)){r.Emergency=true;r.BackupUsed=true;}else throw new Exception("Encoder failed; check logs");}else r.BackupUsed=false;
+ if(!c.Loop&&r.Index>=c.Files.Count&&!r.Emergency&&r.RepeatEvent==null){StopProcess(r);running.Remove(c);continue;}
+ r.Process?.Dispose();
      r.Skip=false; Launch(c,r);
     }
-   }catch(Exception ex){Diagnostic.Text=c.Name+": "+ex.Message;StopProcess(r);running.Remove(c);}
+   }catch(Exception ex){Diagnostic.Text=c.Name+": "+ex.Message;Log(Diagnostic.Text);StopProcess(r);running.Remove(c);}
   }
-  UpdateStatus();
+  if(Preview.NaturalDuration.HasTimeSpan){seeking=true;PreviewSeek.Maximum=Math.Max(1,Preview.NaturalDuration.TimeSpan.TotalSeconds);PreviewSeek.Value=Preview.Position.TotalSeconds;seeking=false;}
+ UpdateStatus();
  }
  void UpdateStatus(){
   ChannelRun? r=null;
   var live=selected!=null&&running.TryGetValue(selected,out r);
   FooterStatus.Text=running.Count==0?"● OFF AIR":$"● {running.Count} CHANNEL(S) ON AIR";
-  if(live&&r!=null){NowPlaying.Text=System.IO.Path.GetFileName(r.Clip);Elapsed.Text=(DateTime.Now-r.Started).ToString(@"hh\:mm\:ss");}
-  else{NowPlaying.Text="OFF AIR";Elapsed.Text="00:00:00";}
+  if(live&&r!=null){NowPlaying.Text=System.IO.Path.GetFileName(r.Clip);Elapsed.Text="Remaining "+(r.Duration-(DateTime.Now-r.Started)>TimeSpan.Zero?r.Duration-(DateTime.Now-r.Started):TimeSpan.Zero).ToString(@"hh\:mm\:ss");ReadFrame(r);}
+  else{ProgramFrame.Source=null;NowPlaying.Text="OFF AIR";Elapsed.Text="00:00:00";}
  }
  static string EscapeFilter(string s)=>s.Replace("\\","/").Replace(":","\\:").Replace("'","\\'");
  void Launch(ChannelProfile c,ChannelRun r){
   var now=DateTime.Now;
-  var due=c.Schedule.FirstOrDefault(ev=>string.CompareOrdinal(ev.Time,now.ToString("HH:mm"))<=0&&r.PlayedEvents.Add(now.ToString("yyyyMMdd")+"|"+ev.Time+"|"+ev.Type+"|"+ev.Value));
-  var clip=due!=null&&due.Type is "Montage" or "Video advertisement"?due.Value:c.Files[r.Index++%c.Files.Count];
+  var due=r.RepeatEvent??c.Schedule.FirstOrDefault(ev=>(ev.Day.Equals("Daily",StringComparison.OrdinalIgnoreCase)||ev.Day.Equals(now.DayOfWeek.ToString(),StringComparison.OrdinalIgnoreCase))&&string.CompareOrdinal(ev.Time,now.ToString("HH:mm"))<=0&&r.PlayedEvents.Add(now.ToString("yyyyMMdd")+"|"+ev.Time+"|"+ev.Type+"|"+ev.Value));
+  if(due!=null){if(r.RepeatEvent==null){r.Repeats=Math.Max(1,due.Repeat);r.RepeatEvent=due;}if(--r.Repeats<=0)r.RepeatEvent=null;}
+ var clip=r.Emergency?c.Backup:due!=null&&due.Type is "Montage" or "Video advertisement"?due.Value:c.Files[r.Index++%c.Files.Count];r.Emergency=false;
+  if(!File.Exists(clip)&&File.Exists(c.Backup))clip=c.Backup;
   if(!File.Exists(clip))throw new FileNotFoundException("Media missing",clip);
   var a=new List<string>{"-hide_banner","-nostdin","-loglevel","warning","-re","-i",clip};
   var filter="[0:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1[v0]";
   var last="v0";var input=1;
-  if(due?.Type=="L-shape image"&&File.Exists(due.Value)){a.AddRange(new[]{"-loop","1","-i",due.Value});filter+=";[v0]scale=960:540[small];[1:v]scale=1280:720[ad];[ad][small]overlay=320:0[v1]";last="v1";input++;}
-  if(File.Exists(c.Logo)){a.AddRange(new[]{"-loop","1","-i",c.Logo});filter+=$";[{input}:v]scale=160:-1[logo];[{last}][logo]overlay=W-w-22:22[v2]";last="v2";}
+  if((due?.Type=="L-shape image"||due?.Type=="L-shape video")&&File.Exists(due.Value)){a.AddRange(due.Type=="L-shape image"?new[]{"-loop","1","-i",due.Value}:new[]{"-stream_loop","-1","-i",due.Value});filter+=";[v0]scale=960:540[small];[1:v]scale=1280:720[ad];[ad][small]overlay=320:0:shortest=1[v1]";last="v1";input++;}
+  if(File.Exists(c.Logo)){a.AddRange(new[]{"-loop","1","-i",c.Logo});var geometry=Ints(c.LogoGeometry,new[]{1098,22,160},0,1280);filter+=$";[{input}:v]scale={Math.Max(2,geometry[2])}:-1,format=rgba,colorchannelmixer=aa={c.LogoOpacity.ToString(CultureInfo.InvariantCulture)}[logo];[{last}][logo]overlay={geometry[0]}:{geometry[1]}:shortest=1[v2]";last="v2";}
   var ticker=due?.Type=="Scrolling text"?due.Value:c.Ticker;
   if(!string.IsNullOrWhiteSpace(ticker)){
    var textPath=Path.Combine(directory,"ticker-"+Guid.NewGuid().ToString("N")+".txt");File.WriteAllText(textPath,ticker);
    var font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
-   filter+=$";[{last}]drawbox=x=0:y=660:w=1280:h=60:color=black@0.7:t=fill,drawtext=fontfile='{EscapeFilter(font)}':textfile='{EscapeFilter(textPath)}':expansion=none:fontcolor=white:fontsize=30:x=w-mod(t*90\\,w+tw):y=674[v3]";last="v3";
+   var style=Ints(c.TickerStyle,new[]{30,90},1,500);var colors=c.TickerColors.Split(',');var fc=ColorValue(colors.ElementAtOrDefault(0),"white");var bg=ColorValue(colors.ElementAtOrDefault(1),"black@0.7");var motion=c.Reverse?$"mod(t*{style[1]}\\,w+tw)-tw":$"w-mod(t*{style[1]}\\,w+tw)";filter+=$";[{last}]drawbox=x=0:y=660:w=1280:h=60:color={bg}:t=fill,drawtext=fontfile='{EscapeFilter(font)}':textfile='{EscapeFilter(textPath)}':expansion=none:fontcolor={fc}:fontsize={style[0]}:x={motion}:y=674[v3]";last="v3";
   }
-  a.AddRange(new[]{"-filter_complex",filter,"-map","["+last+"]","-map","0:a:0?","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-shortest"});
+  filter+=$";[{last}]split[output][monitor];[monitor]fps=2,scale=640:-2[frame]";
+  a.AddRange(new[]{"-filter_complex",filter,"-map","[output]","-map","0:a:0?","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-af","volume="+c.Volume.ToString(CultureInfo.InvariantCulture),"-shortest"});
   if(c.Output.StartsWith("rtmp",StringComparison.OrdinalIgnoreCase))a.AddRange(new[]{"-f","flv"});
   else if(c.Output.EndsWith(".m3u8",StringComparison.OrdinalIgnoreCase))a.AddRange(new[]{"-f","hls","-hls_time","4","-hls_flags","append_list+omit_endlist"});
   else if(c.Output.StartsWith("udp://")||c.Output.StartsWith("srt://"))a.AddRange(new[]{"-f","mpegts"});
   else throw new Exception("Output must be UDP, SRT, RTMP or an HLS .m3u8 file path");
-  a.Add(c.Output);
+  var duration=DurationOf(clip);if(due!=null&&due.Duration>0){a.AddRange(new[]{"-t",due.Duration.ToString(CultureInfo.InvariantCulture)});duration=duration>TimeSpan.Zero?TimeSpan.FromSeconds(Math.Min(duration.TotalSeconds,due.Duration)):TimeSpan.FromSeconds(due.Duration);}
+  a.Add(c.Output);if(File.Exists(r.Frame))try{File.Delete(r.Frame);}catch{} r.Frame=Path.Combine(directory,"frame-"+Guid.NewGuid().ToString("N")+".jpg");a.AddRange(new[]{"-map","[frame]","-an","-c:v","mjpeg","-f","image2","-update","1","-atomic_writing","1","-y",r.Frame});if(due!=null&&due.Duration>0)a.InsertRange(a.Count-1,new[]{"-t",due.Duration.ToString(CultureInfo.InvariantCulture)});
   var start=new ProcessStartInfo(ffmpeg){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
   foreach(var arg in a)start.ArgumentList.Add(arg);
   var proc=new Process{StartInfo=start,EnableRaisingEvents=true};
@@ -149,6 +160,39 @@ public partial class MainWindow : Window {
   proc.ErrorDataReceived+=(_,e)=>{if(e.Data!=null)try{File.AppendAllText(log,e.Data+Environment.NewLine);}catch{}};
   if(!proc.Start())throw new Exception("FFmpeg did not start");proc.BeginErrorReadLine();
   r.Process=proc;r.Clip=clip;r.Started=DateTime.Now;
-  if(c==selected){Program.Stop();Program.Source=new Uri(clip);Program.Play();}
+  r.Duration=duration;Log(c.Name+" PLAY "+clip+(due==null?"":" EVENT "+due.Type));
  }
+
+ static double Number(string s,double fallback,double min,double max)=>double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out var n)&&double.IsFinite(n)?Math.Clamp(n,min,max):fallback;
+ static int[] Ints(string s,int[] defaults,int min,int max){var parts=s.Split(',');return defaults.Select((v,i)=>(int)Number(parts.ElementAtOrDefault(i)??"",v,min,max)).ToArray();}
+ static string ColorValue(string? s,string fallback)=>s!=null&&System.Text.RegularExpressions.Regex.IsMatch(s,@"^[a-zA-Z0-9]+(@[01](\.[0-9]+)?)?$")?s:fallback;
+ void Log(string s){try{File.AppendAllText(Path.Combine(directory,"activity.log"),DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" "+s+Environment.NewLine);}catch{}}
+ TimeSpan DurationOf(string p){
+  if(durations.TryGetValue(p,out var d))return d;
+  try{var probe=Path.Combine(AppContext.BaseDirectory,"bin","ffprobe.exe");if(!File.Exists(probe))return TimeSpan.Zero;
+   var s=new ProcessStartInfo(probe){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true};
+   foreach(var arg in new[]{"-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",p})s.ArgumentList.Add(arg);
+   using var proc=Process.Start(s)!;if(!proc.WaitForExit(3000)){proc.Kill();return TimeSpan.Zero;}
+   if(double.TryParse(proc.StandardOutput.ReadToEnd().Trim(),NumberStyles.Float,CultureInfo.InvariantCulture,out var sec)&&sec>=0&&sec<8640000) d=TimeSpan.FromSeconds(sec);
+  }catch{} durations[p]=d;return d;
+ }
+ void RefreshLibrary(){if(selected==null||Library==null)return;Library.ItemsSource=selected.Library.Concat(selected.Files).Distinct(StringComparer.OrdinalIgnoreCase).Where(p=>Path.GetFileName(p).Contains(LibrarySearch?.Text??"",StringComparison.OrdinalIgnoreCase)).Select(p=>new MediaItem(p,DurationOf(p))).ToList();}
+ void ImportFiles(IEnumerable<string> files){if(selected==null)return;foreach(var f in files.Where(File.Exists)){if(!selected.Library.Contains(f))selected.Library.Add(f);}RefreshLibrary();SaveData();}
+ void Search_Changed(object sender,TextChangedEventArgs e){if(!loading)RefreshLibrary();}
+ void Library_Changed(object sender,SelectionChangedEventArgs e){if(Library.SelectedItem!=null)Playlist.SelectedIndex=-1;}
+ void Folder_Click(object sender,RoutedEventArgs e){var d=new OpenFolderDialog();if(d.ShowDialog()==true){try{ImportFiles(Directory.EnumerateFiles(d.FolderName,"*",SearchOption.AllDirectories).Where(f=>new[]{".mp4",".mov",".mkv",".avi",".ts",".mxf",".webm"}.Contains(Path.GetExtension(f).ToLowerInvariant())));}catch(Exception ex){Diagnostic.Text=ex.Message;}}}
+ void Library_Drop(object sender,DragEventArgs e){if(e.Data.GetData(DataFormats.FileDrop) is string[] paths)ImportFiles(paths);}
+ void AddLibrary_Click(object sender,RoutedEventArgs e){if(selected!=null&&Library.SelectedItem is MediaItem m){selected.Files.Add(m.Path);RefreshLists();SaveData();}}
+ void Pause_Click(object sender,RoutedEventArgs e)=>Preview.Pause();
+ void Resume_Click(object sender,RoutedEventArgs e)=>Preview.Play();
+ void Seek_Changed(object sender,RoutedPropertyChangedEventArgs<double> e){if(!loading&&!seeking&&Preview?.NaturalDuration.HasTimeSpan==true)Preview.Position=TimeSpan.FromSeconds(e.NewValue);}
+ void PreviewVolume_Changed(object sender,RoutedPropertyChangedEventArgs<double> e){if(Preview!=null)Preview.Volume=e.NewValue;}
+ void PreviewFull_Click(object sender,RoutedEventArgs e){if(Preview.Source==null)return;var media=new MediaElement{LoadedBehavior=MediaState.Manual,Source=Preview.Source,Stretch=System.Windows.Media.Stretch.Uniform,Volume=Preview.Volume};var w=new Window{WindowState=WindowState.Maximized,WindowStyle=WindowStyle.None,Background=System.Windows.Media.Brushes.Black,Content=media};var pos=Preview.Position;Preview.Pause();media.MediaOpened+=(_,_)=>{media.Position=pos;media.Play();};w.KeyDown+=(_,eventArgs)=>{if(eventArgs.Key==System.Windows.Input.Key.Escape)w.Close();};w.Closed+=(_,_)=>media.Stop();w.Show();}
+ void ProgramFull_Click(object sender,RoutedEventArgs e){if(programFull!=null){programFull.Activate();return;}fullImage=new Image{Source=ProgramFrame.Source,Stretch=System.Windows.Media.Stretch.Uniform};var w=new Window{WindowState=WindowState.Maximized,WindowStyle=WindowStyle.None,Background=System.Windows.Media.Brushes.Black,Content=fullImage};programFull=w;w.KeyDown+=(_,args)=>{if(args.Key==System.Windows.Input.Key.Escape)w.Close();};w.Closed+=(_,_)=>{programFull=null;fullImage=null;};w.Show();}
+ void ReadFrame(ChannelRun r){try{if(!File.Exists(r.Frame))return;using var stream=new FileStream(r.Frame,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();bitmap.Freeze();ProgramFrame.Source=bitmap;if(fullImage!=null)fullImage.Source=bitmap;}catch{}}
+ void BackupFile_Click(object sender,RoutedEventArgs e){var d=new OpenFileDialog{Filter="Video|*.mp4;*.mov;*.mkv;*.avi;*.ts"};if(d.ShowDialog()==true)BackupPath.Text=d.FileName;}
+ void Emergency_Click(object sender,RoutedEventArgs e){if(selected==null)return;ApplyFields();if(!File.Exists(selected.Backup)){Diagnostic.Text="Select a valid backup clip first.";return;}if(running.TryGetValue(selected,out var r)){r.Emergency=true;r.Skip=true;StopProcess(r);}else{var run=new ChannelRun{Emergency=true};try{if(selected.Files.Count==0)selected.Files.Add(selected.Backup);Launch(selected,run);running[selected]=run;}catch(Exception ex){Diagnostic.Text=ex.Message;}}Log(selected.Name+" EMERGENCY");}
+ void BackupConfig_Click(object sender,RoutedEventArgs e){ApplyFields();SaveData();var d=new SaveFileDialog{Filter="JSON configuration|*.json",FileName="JAPZ-channels.json"};if(d.ShowDialog()==true)try{File.Copy(Path.Combine(directory,"channels.json"),d.FileName,true);}catch(Exception ex){Diagnostic.Text=ex.Message;}}
+ void RestoreConfig_Click(object sender,RoutedEventArgs e){if(running.Count>0){Diagnostic.Text="Stop channels before restoring.";return;}var d=new OpenFileDialog{Filter="JSON configuration|*.json"};if(d.ShowDialog()==true)try{var restored=JsonSerializer.Deserialize<List<ChannelProfile>>(File.ReadAllText(d.FileName));if(restored==null||restored.Count==0)throw new Exception("Empty configuration");loading=true;selected=null;profiles.Clear();profiles.AddRange(restored);Channels.Items.Clear();foreach(var p in profiles)Channels.Items.Add(p);loading=false;Channels.SelectedIndex=0;SaveData();}catch(Exception ex){loading=false;Diagnostic.Text=ex.Message;}}
+ void Logs_Click(object sender,RoutedEventArgs e){var path=Path.Combine(directory,"activity.log");if(!File.Exists(path))File.WriteAllText(path,"JAPZ Activity Log"+Environment.NewLine);Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}
 }
