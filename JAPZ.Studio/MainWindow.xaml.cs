@@ -44,7 +44,7 @@ public partial class MainWindow : Window {
   public string Clip="";
   public DateTime Started;
   public string LastError="";
-  public bool Skip; public string Frame=""; public bool Emergency; public bool BackupUsed; public TimedEvent? RepeatEvent; public int Repeats; public TimeSpan Duration; public double Left=-60,Right=-60; public Process? Display;
+  public bool Skip; public string Frame=""; public bool Emergency; public bool BackupUsed; public TimedEvent? RepeatEvent; public int Repeats; public TimeSpan Duration; public double Left=-60,Right=-60; public Process? Display; public TimedEvent? ActiveEvent,PendingEvent; public string ResumeClip=""; public TimeSpan ResumeOffset,ClipOffset; public bool Reapply;
   public HashSet<string> PlayedEvents=new();
  }
  public MainWindow(){
@@ -72,7 +72,7 @@ public partial class MainWindow : Window {
  void RefreshLists(){if(selected==null)return;Playlist.ItemsSource=null;var start=DateTime.Now;var rundown=new List<MediaItem>();foreach(var f in selected.Files){var item=new MediaItem(f,DurationOf(f)){Start=start};rundown.Add(item);start+=item.Duration;}Playlist.ItemsSource=rundown;Events.ItemsSource=null;Events.ItemsSource=selected.Schedule.ToList();RefreshLibrary();}
  record MediaItem(string Path,TimeSpan Duration){public string Name=>System.IO.Path.GetFileName(Path); public DateTime? Start {get;set;} public string Display=>Start.HasValue?$"{Start:HH:mm:ss}–{Start.Value+Duration:HH:mm:ss}  {Name} ({Duration:hh\\:mm\\:ss})":$"{Name}  {Duration:hh\\:mm\\:ss}"; public BitmapSource? Thumbnail {get;set;}}
  void ApplyFields(){if(selected==null)return;selected.Name=ChannelName.Text.Trim();selected.Output=OutputUrl.Text.Trim();selected.Logo=LogoPath.Text.Trim();selected.Ticker=TickerText.Text;selected.Backup=BackupPath.Text;selected.Loop=LoopPlaylist.IsChecked==true;selected.Volume=Number(OutputVolume.Text,1,0,1);selected.LogoGeometry=LogoGeometry.Text;selected.LGeometry=LGeometry.Text;selected.LogoOpacity=Number(LogoOpacity.Text,1,0,1);selected.TickerStyle=TickerStyle.Text;selected.TickerColors=TickerColors.Text;selected.Reverse=TickerReverse.IsChecked==true;selected.Mute=MuteOutput.IsChecked==true;selected.Font=Path.GetFileName(TickerFont.Text);}
- void Save_Click(object sender,RoutedEventArgs e){if(selected==null)return;ApplyFields();SaveData();Channels.Items.Refresh();Diagnostic.Text="Channel settings saved.";}
+ void Save_Click(object sender,RoutedEventArgs e){if(selected==null)return;ApplyFields();SaveData();Channels.Items.Refresh();Diagnostic.Text="Channel settings saved.";if(running.TryGetValue(selected,out var run)&&run.ActiveEvent==null&&!run.Emergency){run.ResumeClip=run.Clip;run.ResumeOffset=run.ClipOffset+(DateTime.Now-run.Started);run.Reapply=true;run.Skip=true;StopProcess(run);Diagnostic.Text="Settings reapplied to current clip (encoder restarts).";}}
  void NewChannel_Click(object sender,RoutedEventArgs e){ApplyFields();var p=new ChannelProfile{Name="JAPZ Channel "+(profiles.Count+1),Output="udp://127.0.0.1:"+(5000+profiles.Count)};profiles.Add(p);Channels.Items.Add(p);Channels.SelectedItem=p;SaveData();}
  void Import_Click(object sender,RoutedEventArgs e){if(selected==null)return;var d=new OpenFileDialog{Multiselect=true,Filter="Video files|*.mp4;*.mkv;*.mov;*.avi;*.ts;*.mxf;*.webm|All files|*.*"};if(d.ShowDialog()==true){ImportFiles(d.FileNames);}}
  int SelectedIndex=>Playlist.SelectedIndex;
@@ -102,15 +102,17 @@ public partial class MainWindow : Window {
   var r=new ChannelRun();try{Launch(selected,r);running[selected]=r;UpdateStatus();}catch(Exception ex){Diagnostic.Text="Cannot start: "+ex.Message;}
  }
  void Stop_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.Remove(selected,out var r)){EndRun(r);Log(selected.Name+" STOP");ProgramFrame.Source=null;UpdateStatus();}}
- void Next_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.TryGetValue(selected,out var r)){r.Skip=true;StopProcess(r);}}
+ void Next_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.TryGetValue(selected,out var r)){r.PendingEvent=null;r.RepeatEvent=null;if(r.ActiveEvent?.Type is "L-shape image" or "L-shape video" or "Scrolling text")r.ResumeClip="";r.Skip=true;StopProcess(r);}}
  static void StopProcess(ChannelRun r){try{if(r.Process!=null&&!r.Process.HasExited)r.Process.Kill(entireProcessTree:true);}catch{}}
  void Timer_Tick(object? sender,EventArgs e){
   Clock.Text=DateTime.Now.ToString("HH:mm:ss");
   foreach(var (c,r) in running.ToArray()){
    try{
+    if(r.Process!=null&&!r.Process.HasExited&&r.ActiveEvent==null&&r.PendingEvent==null&&!r.Reapply){var now=DateTime.Now;var due=c.Schedule.FirstOrDefault(ev=>IsDue(ev,now)&&r.PlayedEvents.Add(EventKey(ev,now)));if(due!=null){r.ResumeClip=r.Clip;r.ResumeOffset=r.ClipOffset+(now-r.Started);r.PendingEvent=due;r.Skip=true;StopProcess(r);Log(c.Name+" scheduled interruption "+due.Type);}}
     if(r.Process==null||r.Process.HasExited){
-     if(!r.Skip&&r.Process!=null&&r.Process.ExitCode!=0){Log(c.Name+" encoder error "+r.Process.ExitCode);if(!r.BackupUsed&&File.Exists(c.Backup)){r.Emergency=true;r.BackupUsed=true;}else throw new Exception("Encoder failed; check logs");}else r.BackupUsed=false;
- if(!c.Loop&&r.Index>=c.Files.Count&&!r.Emergency&&r.RepeatEvent==null){EndRun(r);running.Remove(c);continue;}
+     if(r.ActiveEvent!=null&&(r.ActiveEvent.Type is "L-shape image" or "L-shape video" or "Scrolling text")&&!string.IsNullOrEmpty(r.ResumeClip)){r.ResumeOffset+=r.Duration;if(DurationOf(r.ResumeClip)>TimeSpan.Zero&&r.ResumeOffset>=DurationOf(r.ResumeClip))r.ResumeClip="";}
+ if(!r.Skip&&r.Process!=null&&r.Process.ExitCode!=0){Log(c.Name+" encoder error "+r.Process.ExitCode);if(!r.BackupUsed&&File.Exists(c.Backup)){r.Emergency=true;r.BackupUsed=true;}else throw new Exception("Encoder failed; check logs");}else r.BackupUsed=false;
+ if(!c.Loop&&r.Index>=c.Files.Count&&!r.Emergency&&r.RepeatEvent==null&&r.PendingEvent==null&&string.IsNullOrEmpty(r.ResumeClip)){EndRun(r);running.Remove(c);continue;}
  r.Process?.Dispose();
      r.Skip=false; Launch(c,r);
     }
@@ -123,18 +125,18 @@ public partial class MainWindow : Window {
   ChannelRun? r=null;
   var live=selected!=null&&running.TryGetValue(selected,out r);
   FooterStatus.Text=running.Count==0?"● OFF AIR":$"● {running.Count} CHANNEL(S) ON AIR";
-  if(live&&r!=null){NowPlaying.Text=System.IO.Path.GetFileName(r.Clip);Elapsed.Text="Remaining "+(r.Duration-(DateTime.Now-r.Started)>TimeSpan.Zero?r.Duration-(DateTime.Now-r.Started):TimeSpan.Zero).ToString(@"hh\:mm\:ss");ReadFrame(r);LeftMeter.Value=Math.Clamp(r.Left,-60,0);RightMeter.Value=Math.Clamp(r.Right,-60,0);}
+  if(live&&r!=null){NowPlaying.Text=(File.Exists(r.Frame)?"● ON AIR  ":"STARTING  ")+System.IO.Path.GetFileName(r.Clip);Elapsed.Text="Remaining "+(r.Duration-(DateTime.Now-r.Started)>TimeSpan.Zero?r.Duration-(DateTime.Now-r.Started):TimeSpan.Zero).ToString(@"hh\:mm\:ss");ReadFrame(r);LeftMeter.Value=Math.Clamp(r.Left,-60,0);RightMeter.Value=Math.Clamp(r.Right,-60,0);}
   else{ProgramFrame.Source=null;LeftMeter.Value=-60;RightMeter.Value=-60;if(fullImage!=null)fullImage.Source=null;NowPlaying.Text="OFF AIR";Elapsed.Text="00:00:00";}
  }
  static string EscapeFilter(string s)=>s.Replace("\\","/").Replace(":","\\:").Replace("'","\\'");
  void Launch(ChannelProfile c,ChannelRun r){
   var now=DateTime.Now;
-  var due=r.RepeatEvent??c.Schedule.FirstOrDefault(ev=>(ev.Date.HasValue?ev.Date.Value.Date==now.Date:ev.Day.Equals("Daily",StringComparison.OrdinalIgnoreCase)||ev.Day.Equals(now.DayOfWeek.ToString(),StringComparison.OrdinalIgnoreCase))&&string.CompareOrdinal(ev.Time,now.ToString("HH:mm"))<=0&&r.PlayedEvents.Add(now.ToString("yyyyMMdd")+"|"+ev.Time+"|"+ev.Type+"|"+ev.Value));
+  var due=r.Reapply||r.Emergency?null:r.PendingEvent??r.RepeatEvent??(string.IsNullOrEmpty(r.ResumeClip)?c.Schedule.FirstOrDefault(ev=>IsDue(ev,now)&&r.PlayedEvents.Add(EventKey(ev,now))):null);r.PendingEvent=null;r.ActiveEvent=due;
   if(due!=null){if(r.RepeatEvent==null){r.Repeats=Math.Max(1,due.Repeat);r.RepeatEvent=due;}if(--r.Repeats<=0)r.RepeatEvent=null;}
- var clip=r.Emergency?c.Backup:due!=null&&due.Type is "Montage" or "Video advertisement"?due.Value:c.Files[r.Index++%c.Files.Count];r.Emergency=false;
+ var offset=TimeSpan.Zero; string clip;if(r.Emergency){clip=c.Backup;r.Emergency=false;r.ResumeClip="";r.Reapply=false;}else if(due!=null&&due.Type is "Montage" or "Video advertisement"){clip=due.Value;}else if(due!=null){if(!string.IsNullOrEmpty(r.ResumeClip)){clip=r.ResumeClip;offset=r.ResumeOffset;}else{clip=c.Files[r.Index++%c.Files.Count];r.ResumeClip=clip;r.ResumeOffset=TimeSpan.Zero;}}else if(!string.IsNullOrEmpty(r.ResumeClip)){clip=r.ResumeClip;offset=r.ResumeOffset;r.ResumeClip="";r.Reapply=false;if(DurationOf(clip)>TimeSpan.Zero&&offset>=DurationOf(clip)){offset=TimeSpan.Zero;clip=c.Files[r.Index++%c.Files.Count];}}else {clip=c.Files[r.Index++%c.Files.Count];}r.ClipOffset=offset;
   if(!File.Exists(clip)&&File.Exists(c.Backup))clip=c.Backup;
   if(!File.Exists(clip))throw new FileNotFoundException("Media missing",clip);
-  var a=new List<string>{"-hide_banner","-nostdin","-loglevel","info","-filter_complex_threads","1","-re","-i",clip};
+  var a=new List<string>{"-hide_banner","-nostdin","-loglevel","info","-filter_complex_threads","1","-re"};if(offset>TimeSpan.Zero)a.AddRange(new[]{"-ss",offset.TotalSeconds.ToString(CultureInfo.InvariantCulture)});a.AddRange(new[]{"-i",clip});
   var filter="[0:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1[v0]";
   var last="v0";var input=1;
   if((due?.Type=="L-shape image"||due?.Type=="L-shape video")&&File.Exists(due.Value)){a.AddRange(due.Type=="L-shape image"?new[]{"-loop","1","-i",due.Value}:new[]{"-stream_loop","-1","-i",due.Value});var g=Ints(c.LGeometry,new[]{320,0,960,540},0,1280);filter+=$";[v0]scale={Math.Max(2,g[2]/2*2)}:{Math.Max(2,g[3]/2*2)}[small];[1:v]scale=1280:720[ad];[ad][small]overlay={g[0]}:{g[1]}:shortest=1[v1]";last="v1";input++;}
@@ -146,14 +148,14 @@ public partial class MainWindow : Window {
    var style=Ints(c.TickerStyle,new[]{30,90},1,500);var colors=c.TickerColors.Split(',');var fc=ColorValue(colors.ElementAtOrDefault(0),"white");var bg=ColorValue(colors.ElementAtOrDefault(1),"black@0.7");var motion=c.Reverse?$"mod(t*{style[1]}\\,w+tw)-tw":$"w-mod(t*{style[1]}\\,w+tw)";filter+=$";[{last}]drawbox=x=0:y=660:w=1280:h=60:color={bg}:t=fill,drawtext=fontfile='{EscapeFilter(font)}':textfile='{EscapeFilter(textPath)}':expansion=none:fontcolor={fc}:fontsize={style[0]}:x={motion}:y=674[v3]";last="v3";
   }
   filter+=$";[{last}]split[output][monitor];[monitor]fps=2,scale=640:-2[frame]";
-  a.AddRange(new[]{"-filter_complex",filter,"-map","[output]","-map","0:a:0?","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-af","volume="+(c.Mute?0:c.Volume).ToString(CultureInfo.InvariantCulture)+",astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.1.RMS_level,ametadata=print:key=lavfi.astats.2.RMS_level","-shortest"});
+  a.AddRange(new[]{"-filter_complex",filter,"-map","[output]","-map","0:a:0?","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-af","volume="+(c.Mute?0:c.Volume).ToString(CultureInfo.InvariantCulture)+",astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.1.RMS_level,ametadata=print:key=lavfi.astats.2.RMS_level"});
   var destination=c.Output;if(destination.Equals("hdmi://local",StringComparison.OrdinalIgnoreCase)){var port=6400+profiles.IndexOf(c);destination="udp://127.0.0.1:"+port;var player=Path.Combine(AppContext.BaseDirectory,"bin","ffplay.exe");if(!File.Exists(player))throw new Exception("FFplay is missing");if(r.Display==null||r.Display.HasExited){var ps=new ProcessStartInfo(player){UseShellExecute=false};foreach(var arg in new[]{"-fs","-autoexit","-window_title",c.Name+" HDMI output","udp://127.0.0.1:"+port+"?fifo_size=1000000&overrun_nonfatal=1"})ps.ArgumentList.Add(arg);r.Display=Process.Start(ps);}}
   if(destination.StartsWith("rtmp",StringComparison.OrdinalIgnoreCase))a.AddRange(new[]{"-f","flv"});
   else if(destination.EndsWith(".m3u8",StringComparison.OrdinalIgnoreCase))a.AddRange(new[]{"-f","hls","-hls_time","4","-hls_flags","append_list+omit_endlist"});
   else if(destination.StartsWith("udp://")||destination.StartsWith("srt://"))a.AddRange(new[]{"-f","mpegts"});
   else throw new Exception("Output must be UDP, SRT, RTMP or an HLS .m3u8 file path");
-  var duration=DurationOf(clip);if(due!=null&&due.Duration>0){a.AddRange(new[]{"-t",due.Duration.ToString(CultureInfo.InvariantCulture)});duration=duration>TimeSpan.Zero?TimeSpan.FromSeconds(Math.Min(duration.TotalSeconds,due.Duration)):TimeSpan.FromSeconds(due.Duration);}
-  a.Add(destination);if(File.Exists(r.Frame))try{File.Delete(r.Frame);}catch{} r.Frame=Path.Combine(directory,"frame-"+Guid.NewGuid().ToString("N")+".jpg");a.AddRange(new[]{"-map","[frame]","-an","-c:v","mjpeg","-f","image2","-update","1","-atomic_writing","1","-y",r.Frame});if(due!=null&&due.Duration>0)a.InsertRange(a.Count-1,new[]{"-t",due.Duration.ToString(CultureInfo.InvariantCulture)});
+  var duration=DurationOf(clip)-offset;if(duration<TimeSpan.Zero)duration=TimeSpan.Zero;if(due!=null&&due.Duration>0)duration=duration>TimeSpan.Zero?TimeSpan.FromSeconds(Math.Min(duration.TotalSeconds,due.Duration)):TimeSpan.FromSeconds(due.Duration);if(duration>TimeSpan.Zero)a.AddRange(new[]{"-t",duration.TotalSeconds.ToString(CultureInfo.InvariantCulture)});
+  a.Add(destination);if(File.Exists(r.Frame))try{File.Delete(r.Frame);}catch{} r.Frame=Path.Combine(directory,"frame-"+Guid.NewGuid().ToString("N")+".jpg");a.AddRange(new[]{"-map","[frame]","-an","-c:v","mjpeg","-f","image2","-update","1","-atomic_writing","1","-y",r.Frame});if(duration>TimeSpan.Zero)a.InsertRange(a.Count-1,new[]{"-t",duration.TotalSeconds.ToString(CultureInfo.InvariantCulture)});
   var start=new ProcessStartInfo(ffmpeg){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
   foreach(var arg in a)start.ArgumentList.Add(arg);
   var proc=new Process{StartInfo=start,EnableRaisingEvents=true};
@@ -192,7 +194,7 @@ public partial class MainWindow : Window {
  void ProgramFull_Click(object sender,RoutedEventArgs e){if(programFull!=null){programFull.Activate();return;}fullImage=new Image{Source=ProgramFrame.Source,Stretch=System.Windows.Media.Stretch.Uniform};var w=new Window{WindowState=WindowState.Maximized,WindowStyle=WindowStyle.None,Background=System.Windows.Media.Brushes.Black,Content=fullImage};programFull=w;w.KeyDown+=(_,args)=>{if(args.Key==System.Windows.Input.Key.Escape)w.Close();};w.Closed+=(_,_)=>{programFull=null;fullImage=null;};w.Show();}
  void ReadFrame(ChannelRun r){try{if(!File.Exists(r.Frame))return;using var stream=new FileStream(r.Frame,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();bitmap.Freeze();ProgramFrame.Source=bitmap;if(fullImage!=null)fullImage.Source=bitmap;}catch{}}
  void BackupFile_Click(object sender,RoutedEventArgs e){var d=new OpenFileDialog{Filter="Video|*.mp4;*.mov;*.mkv;*.avi;*.ts"};if(d.ShowDialog()==true)BackupPath.Text=d.FileName;}
- void Emergency_Click(object sender,RoutedEventArgs e){if(selected==null)return;ApplyFields();if(!File.Exists(selected.Backup)){Diagnostic.Text="Select a valid backup clip first.";return;}if(running.TryGetValue(selected,out var r)){r.Emergency=true;r.Skip=true;StopProcess(r);}else{var run=new ChannelRun{Emergency=true};try{if(selected.Files.Count==0)selected.Files.Add(selected.Backup);Launch(selected,run);running[selected]=run;}catch(Exception ex){Diagnostic.Text=ex.Message;}}Log(selected.Name+" EMERGENCY");}
+ void Emergency_Click(object sender,RoutedEventArgs e){if(selected==null)return;ApplyFields();if(!File.Exists(selected.Backup)){Diagnostic.Text="Select a valid backup clip first.";return;}if(running.TryGetValue(selected,out var r)){r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;r.Emergency=true;r.Skip=true;StopProcess(r);}else{var run=new ChannelRun{Emergency=true};try{if(selected.Files.Count==0)selected.Files.Add(selected.Backup);Launch(selected,run);running[selected]=run;}catch(Exception ex){Diagnostic.Text=ex.Message;}}Log(selected.Name+" EMERGENCY");}
  void BackupConfig_Click(object sender,RoutedEventArgs e){ApplyFields();SaveData();var d=new SaveFileDialog{Filter="JSON configuration|*.json",FileName="JAPZ-channels.json"};if(d.ShowDialog()==true)try{File.Copy(Path.Combine(directory,"channels.json"),d.FileName,true);}catch(Exception ex){Diagnostic.Text=ex.Message;}}
  void RestoreConfig_Click(object sender,RoutedEventArgs e){if(running.Count>0){Diagnostic.Text="Stop channels before restoring.";return;}var d=new OpenFileDialog{Filter="JSON configuration|*.json"};if(d.ShowDialog()==true)try{var restored=JsonSerializer.Deserialize<List<ChannelProfile>>(File.ReadAllText(d.FileName));if(restored==null||restored.Count==0)throw new Exception("Empty configuration");loading=true;selected=null;profiles.Clear();profiles.AddRange(restored);Channels.Items.Clear();foreach(var p in profiles)Channels.Items.Add(p);loading=false;Channels.SelectedIndex=0;SaveData();}catch(Exception ex){loading=false;Diagnostic.Text=ex.Message;}}
  void Logs_Click(object sender,RoutedEventArgs e){var path=Path.Combine(directory,"activity.log");if(!File.Exists(path))File.WriteAllText(path,"JAPZ Activity Log"+Environment.NewLine);Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}
@@ -206,4 +208,7 @@ public partial class MainWindow : Window {
  void LogoCanvas_SizeChanged(object sender,SizeChangedEventArgs e)=>UpdateLogoSample();
  void LogoCanvas_Click(object sender,System.Windows.Input.MouseButtonEventArgs e){if(LogoCanvas.ActualWidth<=0||LogoCanvas.ActualHeight<=0)return;var p=e.GetPosition(LogoCanvas);var g=Ints(LogoGeometry.Text,new[]{1098,22,160},0,1280);LogoGeometry.Text=$"{(int)(p.X*1280/LogoCanvas.ActualWidth)},{(int)(p.Y*720/LogoCanvas.ActualHeight)},{g[2]}";}
  void UpdateLogoSample(){if(LogoGeometry==null||LogoCanvas==null||LogoMarker==null||LogoSample==null)return;var g=Ints(LogoGeometry.Text,new[]{1098,22,160},0,1280);var w=Math.Max(2,g[2])*LogoCanvas.ActualWidth/1280;foreach(var item in new FrameworkElement[]{LogoSample,LogoMarker}){item.Width=w;item.Height=w;Canvas.SetLeft(item,g[0]*LogoCanvas.ActualWidth/1280);Canvas.SetTop(item,g[1]*LogoCanvas.ActualHeight/720);}try{LogoSample.Source=File.Exists(LogoPath.Text)?new BitmapImage(new Uri(LogoPath.Text)):null;}catch{}}
+
+ static bool IsDue(TimedEvent ev,DateTime now)=>(ev.Date.HasValue?ev.Date.Value.Date==now.Date:ev.Day.Equals("Daily",StringComparison.OrdinalIgnoreCase)||ev.Day.Equals(now.DayOfWeek.ToString(),StringComparison.OrdinalIgnoreCase))&&ev.Time==now.ToString("HH:mm");
+ static string EventKey(TimedEvent ev,DateTime now)=>now.ToString("yyyyMMdd")+"|"+ev.Time+"|"+ev.Type+"|"+ev.Value;
 }
