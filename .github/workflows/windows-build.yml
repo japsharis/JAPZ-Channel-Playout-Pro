@@ -1,0 +1,51 @@
+name: Build Windows installer
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'JAPZ.Studio/**'
+      - 'installer/**'
+      - '.github/workflows/windows-build.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish self-contained desktop application
+        shell: pwsh
+        run: dotnet publish JAPZ.Studio/JAPZ.Studio.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o publish
+      - name: Download bundled FFmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath extracted
+          New-Item -Force -ItemType Directory publish/bin | Out-Null
+          Get-ChildItem extracted -Recurse -Filter ffmpeg.exe | Select-Object -First 1 | Copy-Item -Destination publish/bin/ffmpeg.exe
+          Get-ChildItem extracted -Recurse -Filter ffprobe.exe | Select-Object -First 1 | Copy-Item -Destination publish/bin/ffprobe.exe
+          Get-ChildItem extracted -Recurse -Filter LICENSE | Select-Object -First 1 | Copy-Item -Destination publish/bin/FFMPEG-LICENSE.txt
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' installer/JAPZ.iss
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: JAPZ-V3-Offline-Setup
+          path: installer/output/JAPZ-V3-Offline-Setup.exe
+          if-no-files-found: error
+      - name: Upload application diagnostic files
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-diagnostics
+          path: |
+            publish/
+            installer/output/
+          if-no-files-found: ignore
