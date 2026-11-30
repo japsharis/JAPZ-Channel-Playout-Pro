@@ -21,10 +21,16 @@ jobs:
           Expand-Archive ffmpeg.zip -DestinationPath extracted
           New-Item -ItemType Directory -Force publish/bin
           Get-ChildItem extracted -Recurse -Filter ffmpeg.exe | Select-Object -First 1 | Copy-Item -Destination publish/bin/ffmpeg.exe
+          Get-ChildItem extracted -Recurse -Filter ffplay.exe | Select-Object -First 1 | Copy-Item -Destination publish/bin/ffplay.exe
           Get-ChildItem extracted -Recurse -Filter ffprobe.exe | Select-Object -First 1 | Copy-Item -Destination publish/bin/ffprobe.exe
           Get-ChildItem extracted -Recurse -Filter LICENSE | Select-Object -First 1 | Copy-Item -Destination publish/bin/FFMPEG-LICENSE.txt
           & publish/bin/ffmpeg.exe -version
           if ($LASTEXITCODE -ne 0) { throw "FFmpeg failed" }
+      - name: Test composited video and audio pipeline
+        run: |
+          & publish/bin/ffmpeg.exe -hide_banner -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 2 -filter_complex "[0:v]drawbox=x=10:y=10:w=160:h=80:color=red:t=fill,split[output][monitor];[monitor]fps=2,scale=640:-2[frame]" -map "[output]" -map 1:a -c:v libx264 -pix_fmt yuv420p -c:a aac -y test.mp4 -map "[frame]" -an -c:v mjpeg -t 2 -f image2 -update 1 -atomic_writing 1 test.jpg
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path test.jpg) -or !(Test-Path test.mp4)) { throw "Media pipeline test failed" }
+          & publish/bin/ffprobe.exe -v error -show_entries format=duration test.mp4
       - name: Build installer
         run: |
           & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' installer/JAPZ.iss
