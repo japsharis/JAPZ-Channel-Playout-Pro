@@ -1,0 +1,41 @@
+name: V4 Windows installer
+on:
+  push:
+    branches: [v4-development]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish self-contained app
+        run: dotnet publish JAPZ.Studio/JAPZ.Studio.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o publish
+      - name: Bundle FFmpeg
+        run: |
+          Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath extracted
+          New-Item -ItemType Directory -Force publish/bin
+          Get-ChildItem extracted -Recurse -Filter ffmpeg.exe | Select-Object -First 1 | Copy-Item -Destination publish/bin/ffmpeg.exe
+          Get-ChildItem extracted -Recurse -Filter ffprobe.exe | Select-Object -First 1 | Copy-Item -Destination publish/bin/ffprobe.exe
+          Get-ChildItem extracted -Recurse -Filter LICENSE | Select-Object -First 1 | Copy-Item -Destination publish/bin/FFMPEG-LICENSE.txt
+          & publish/bin/ffmpeg.exe -version
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg failed" }
+      - name: Build installer
+        run: |
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' installer/JAPZ.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+          $setup = Get-Item installer/output/JAPZ-V4-Offline-Setup.exe
+          if ($setup.Length -lt 1000000) { throw "Installer incomplete" }
+          Get-FileHash $setup.FullName -Algorithm SHA256 | Format-List | Out-File installer/output/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JAPZ-V4-Offline-Setup
+          path: |
+            installer/output/JAPZ-V4-Offline-Setup.exe
+            installer/output/SHA256.txt
+          if-no-files-found: error
