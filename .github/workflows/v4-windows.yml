@@ -38,6 +38,18 @@ jobs:
           $setup = Get-Item installer/output/JAPZ-V4-Offline-Setup.exe
           if ($setup.Length -lt 1000000) { throw "Installer incomplete" }
           Get-FileHash $setup.FullName -Algorithm SHA256 | Format-List | Out-File installer/output/SHA256.txt
+      - name: Smoke-test offline installation and startup
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP "JAPZ-V4-smoke"
+          $setup = Resolve-Path installer/output/JAPZ-V4-Offline-Setup.exe
+          $p = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$install") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Offline installation failed: $($p.ExitCode)" }
+          foreach ($file in @("JAPZ.Studio.exe","bin/ffmpeg.exe","bin/ffprobe.exe","bin/ffplay.exe")) { if (!(Test-Path (Join-Path $install $file))) { throw "Missing installed file $file" } }
+          $app = Start-Process -FilePath (Join-Path $install "JAPZ.Studio.exe") -PassThru
+          Start-Sleep -Seconds 8
+          $app.Refresh()
+          if ($app.HasExited) { throw "Installed app exited at startup: $($app.ExitCode)" }
+          Stop-Process -Id $app.Id
       - uses: actions/upload-artifact@v4
         with:
           name: JAPZ-V4-Offline-Setup
