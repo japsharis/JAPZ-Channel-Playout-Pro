@@ -34,7 +34,7 @@ public partial class MainWindow : Window {
  readonly string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V4");
  readonly List<ChannelProfile> profiles=new();
  readonly Dictionary<ChannelProfile,ChannelRun> running=new();
- readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(1)};
+ readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(250)};
  string ffmpeg="";
  bool loading=true; bool seeking; readonly Dictionary<string,TimeSpan> durations=new(); Window? programFull; Image? fullImage;
  ChannelProfile? selected;
@@ -44,7 +44,7 @@ public partial class MainWindow : Window {
   public string Clip="";
   public DateTime Started;
   public string LastError="";
-  public bool Skip; public string Frame=""; public bool Emergency; public bool BackupUsed; public TimedEvent? RepeatEvent; public int Repeats; public TimeSpan Duration; public double Left=-60,Right=-60; public Process? Display; public TimedEvent? ActiveEvent,PendingEvent; public string ResumeClip=""; public TimeSpan ResumeOffset,ClipOffset; public bool Reapply;
+  public bool Skip; public string Frame=""; public bool Emergency; public bool BackupUsed; public TimedEvent? RepeatEvent; public int Repeats; public TimeSpan Duration; public double Left=-60,Right=-60; public Process? Display; public Process? Decoder; public TimedEvent? ActiveEvent,PendingEvent; public string ResumeClip=""; public TimeSpan ResumeOffset,ClipOffset; public bool Reapply;
   public HashSet<string> PlayedEvents=new();
  }
  public MainWindow(){
@@ -99,7 +99,7 @@ public partial class MainWindow : Window {
   ApplyFields();SaveData();
   if(!File.Exists(ffmpeg)){Diagnostic.Text="FFmpeg missing: "+ffmpeg;return;}
   if(selected.Files.Count==0){Diagnostic.Text="Import a video first";return;}
-  var r=new ChannelRun();try{Launch(selected,r);running[selected]=r;UpdateStatus();}catch(Exception ex){Diagnostic.Text="Cannot start: "+ex.Message;}
+  var r=new ChannelRun();try{Launch(selected,r);running[selected]=r;UpdateStatus();}catch(Exception ex){EndRun(r);Diagnostic.Text="Cannot start: "+ex.Message;}
  }
  void Stop_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.Remove(selected,out var r)){EndRun(r);Log(selected.Name+" STOP");ProgramFrame.Source=null;UpdateStatus();}}
  void Next_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.TryGetValue(selected,out var r)){r.PendingEvent=null;r.RepeatEvent=null;if(r.ActiveEvent?.Type is "L-shape image" or "L-shape video" or "Scrolling text")r.ResumeClip="";r.Skip=true;StopProcess(r);}}
@@ -113,7 +113,7 @@ public partial class MainWindow : Window {
      if(r.ActiveEvent!=null&&(r.ActiveEvent.Type is "L-shape image" or "L-shape video" or "Scrolling text")&&!string.IsNullOrEmpty(r.ResumeClip)){r.ResumeOffset+=r.Duration;if(DurationOf(r.ResumeClip)>TimeSpan.Zero&&r.ResumeOffset>=DurationOf(r.ResumeClip))r.ResumeClip="";}
  if(!r.Skip&&r.Process!=null&&r.Process.ExitCode!=0){Log(c.Name+" encoder error "+r.Process.ExitCode);if(!r.BackupUsed&&File.Exists(c.Backup)){r.Emergency=true;r.BackupUsed=true;}else throw new Exception("Encoder failed; check logs");}else r.BackupUsed=false;
  if(!c.Loop&&r.Index>=c.Files.Count&&!r.Emergency&&r.RepeatEvent==null&&r.PendingEvent==null&&string.IsNullOrEmpty(r.ResumeClip)){EndRun(r);running.Remove(c);continue;}
- r.Process?.Dispose();
+ r.Process?.Dispose();StopDecoder(r);
      r.Skip=false; Launch(c,r);
     }
    }catch(Exception ex){Diagnostic.Text=c.Name+": "+ex.Message;Log(Diagnostic.Text);StopProcess(r);running.Remove(c);}
@@ -147,21 +147,21 @@ public partial class MainWindow : Window {
    var font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),Path.GetFileName(c.Font));if(!File.Exists(font))font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
    var style=Ints(c.TickerStyle,new[]{30,90},1,500);var colors=c.TickerColors.Split(',');var fc=ColorValue(colors.ElementAtOrDefault(0),"white");var bg=ColorValue(colors.ElementAtOrDefault(1),"black@0.7");var motion=c.Reverse?$"mod(t*{style[1]}\\,w+tw)-tw":$"w-mod(t*{style[1]}\\,w+tw)";filter+=$";[{last}]drawbox=x=0:y=660:w=1280:h=60:color={bg}:t=fill,drawtext=fontfile='{EscapeFilter(font)}':textfile='{EscapeFilter(textPath)}':expansion=none:fontcolor={fc}:fontsize={style[0]}:x={motion}:y=674[v3]";last="v3";
   }
-  filter+=$";[{last}]split[output][monitor];[monitor]fps=2,scale=640:-2[frame]";
-  a.AddRange(new[]{"-filter_complex",filter,"-map","[output]","-map","0:a:0?","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-af","volume="+(c.Mute?0:c.Volume).ToString(CultureInfo.InvariantCulture)+",astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.1.RMS_level,ametadata=print:key=lavfi.astats.2.RMS_level"});
+  filter+=$";[{last}]null[output]";
+  a.AddRange(new[]{"-filter_complex",filter,"-map","[output]","-map","0:a:0?","-c:v","libx264","-preset","veryfast","-tune","zerolatency","-pix_fmt","yuv420p","-flags","+global_header","-g","50","-c:a","aac","-b:a","128k","-af","volume="+(c.Mute?0:c.Volume).ToString(CultureInfo.InvariantCulture)+",astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.1.RMS_level,ametadata=print:key=lavfi.astats.2.RMS_level"});
   var destination=c.Output;if(destination.Equals("hdmi://local",StringComparison.OrdinalIgnoreCase)){var port=6400+profiles.IndexOf(c);destination="udp://127.0.0.1:"+port;var player=Path.Combine(AppContext.BaseDirectory,"bin","ffplay.exe");if(!File.Exists(player))throw new Exception("FFplay is missing");if(r.Display==null||r.Display.HasExited){var ps=new ProcessStartInfo(player){UseShellExecute=false};foreach(var arg in new[]{"-fs","-autoexit","-window_title",c.Name+" HDMI output","udp://127.0.0.1:"+port+"?fifo_size=1000000&overrun_nonfatal=1"})ps.ArgumentList.Add(arg);r.Display=Process.Start(ps);}}
-  if(destination.StartsWith("rtmp",StringComparison.OrdinalIgnoreCase))a.AddRange(new[]{"-f","flv"});
-  else if(destination.EndsWith(".m3u8",StringComparison.OrdinalIgnoreCase))a.AddRange(new[]{"-f","hls","-hls_time","4","-hls_flags","append_list+omit_endlist"});
-  else if(destination.StartsWith("udp://")||destination.StartsWith("srt://"))a.AddRange(new[]{"-f","mpegts"});
+  string mux;if(destination.StartsWith("rtmp",StringComparison.OrdinalIgnoreCase))mux="f=flv";
+  else if(destination.EndsWith(".m3u8",StringComparison.OrdinalIgnoreCase))mux="f=hls:hls_time=4:hls_flags=append_list+omit_endlist";
+  else if(destination.StartsWith("udp://")||destination.StartsWith("srt://"))mux="f=mpegts";
   else throw new Exception("Output must be UDP, SRT, RTMP or an HLS .m3u8 file path");
   var duration=DurationOf(clip)-offset;if(duration<TimeSpan.Zero)duration=TimeSpan.Zero;if(due!=null&&due.Duration>0)duration=duration>TimeSpan.Zero?TimeSpan.FromSeconds(Math.Min(duration.TotalSeconds,due.Duration)):TimeSpan.FromSeconds(due.Duration);if(duration>TimeSpan.Zero)a.AddRange(new[]{"-t",duration.TotalSeconds.ToString(CultureInfo.InvariantCulture)});
-  a.Add(destination);if(File.Exists(r.Frame))try{File.Delete(r.Frame);}catch{} r.Frame=Path.Combine(directory,"frame-"+Guid.NewGuid().ToString("N")+".jpg");a.AddRange(new[]{"-map","[frame]","-an","-c:v","mjpeg","-f","image2","-update","1","-atomic_writing","1","-y",r.Frame});if(duration>TimeSpan.Zero)a.InsertRange(a.Count-1,new[]{"-t",duration.TotalSeconds.ToString(CultureInfo.InvariantCulture)});
+  if(File.Exists(r.Frame))try{File.Delete(r.Frame);}catch{} r.Frame=Path.Combine(directory,"frame-"+Guid.NewGuid().ToString("N")+".jpg");var monitorPort=6500+profiles.IndexOf(c);StartDecoder(r,monitorPort);a.AddRange(new[]{"-f","tee","-use_fifo","1","["+mux+"]"+EscapeTee(destination)+"|[f=mpegts:onfail=ignore]udp://127.0.0.1:"+monitorPort+"?pkt_size=1316"});
   var start=new ProcessStartInfo(ffmpeg){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
   foreach(var arg in a)start.ArgumentList.Add(arg);
   var proc=new Process{StartInfo=start,EnableRaisingEvents=true};
   var log=Path.Combine(directory,"encoder-"+new string(c.Name.Where(char.IsLetterOrDigit).ToArray())+".log");
   proc.ErrorDataReceived+=(_,e)=>{if(e.Data==null)return;var line=e.Data;foreach(var channel in new[]{1,2}){var key=$"lavfi.astats.{channel}.RMS_level=";var pos=line.IndexOf(key,StringComparison.Ordinal);if(pos>=0){var value=line[(pos+key.Length)..].Trim();var level=double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out var parsed)&&double.IsFinite(parsed)?parsed:-60;if(channel==1)r.Left=level;else r.Right=level;return;}}if(!line.Contains("Parsed_ametadata")&&!line.StartsWith("frame="))try{File.AppendAllText(log,line+Environment.NewLine);}catch{}};
-  if(!proc.Start())throw new Exception("FFmpeg did not start");proc.BeginErrorReadLine();
+  try{if(!proc.Start())throw new Exception("FFmpeg did not start");proc.BeginErrorReadLine();}catch{StopDecoder(r);throw;}
   r.Process=proc;r.Clip=clip;r.Started=DateTime.Now;
   r.Duration=duration;Log(c.Name+" PLAY "+clip+(due==null?"":" EVENT "+due.Type));
  }
@@ -199,7 +199,7 @@ public partial class MainWindow : Window {
  void RestoreConfig_Click(object sender,RoutedEventArgs e){if(running.Count>0){Diagnostic.Text="Stop channels before restoring.";return;}var d=new OpenFileDialog{Filter="JSON configuration|*.json"};if(d.ShowDialog()==true)try{var restored=JsonSerializer.Deserialize<List<ChannelProfile>>(File.ReadAllText(d.FileName));if(restored==null||restored.Count==0)throw new Exception("Empty configuration");loading=true;selected=null;profiles.Clear();profiles.AddRange(restored);Channels.Items.Clear();foreach(var p in profiles)Channels.Items.Add(p);loading=false;Channels.SelectedIndex=0;SaveData();}catch(Exception ex){loading=false;Diagnostic.Text=ex.Message;}}
  void Logs_Click(object sender,RoutedEventArgs e){var path=Path.Combine(directory,"activity.log");if(!File.Exists(path))File.WriteAllText(path,"JAPZ Activity Log"+Environment.NewLine);Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}
 
- static void EndRun(ChannelRun r){StopProcess(r);try{r.Process?.Dispose();if(r.Display!=null&&!r.Display.HasExited)r.Display.Kill();r.Display?.Dispose();if(File.Exists(r.Frame))File.Delete(r.Frame);}catch{}}
+ static void EndRun(ChannelRun r){StopProcess(r);StopDecoder(r);try{r.Process?.Dispose();if(r.Display!=null&&!r.Display.HasExited)r.Display.Kill();r.Display?.Dispose();if(File.Exists(r.Frame))File.Delete(r.Frame);}catch{}}
  readonly Dictionary<string,BitmapSource> thumbs=new();
  async System.Threading.Tasks.Task LoadThumbnails(List<MediaItem> items){foreach(var m in items){if(!thumbs.TryGetValue(m.Path,out var bmp)){bmp=await System.Threading.Tasks.Task.Run(()=>MakeThumb(m.Path));if(bmp!=null)thumbs[m.Path]=bmp;}m.Thumbnail=bmp;}if(ReferenceEquals(Library.ItemsSource,items))Library.Items.Refresh();}
  BitmapSource? MakeThumb(string file){try{var path=Path.Combine(directory,"thumb-"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(file)))+".jpg");if(!File.Exists(path)){var info=new ProcessStartInfo(ffmpeg){UseShellExecute=false,CreateNoWindow=true};foreach(var arg in new[]{"-v","error","-y","-i",file,"-frames:v","1","-vf","scale=160:-2",path})info.ArgumentList.Add(arg);using var p=Process.Start(info)!;if(!p.WaitForExit(8000)){p.Kill();return null;}}using var f=File.OpenRead(path);var b=new BitmapImage();b.BeginInit();b.CacheOption=BitmapCacheOption.OnLoad;b.StreamSource=f;b.EndInit();b.Freeze();return b;}catch{return null;}}
@@ -211,4 +211,8 @@ public partial class MainWindow : Window {
 
  static bool IsDue(TimedEvent ev,DateTime now)=>(ev.Date.HasValue?ev.Date.Value.Date==now.Date:ev.Day.Equals("Daily",StringComparison.OrdinalIgnoreCase)||ev.Day.Equals(now.DayOfWeek.ToString(),StringComparison.OrdinalIgnoreCase))&&ev.Time==now.ToString("HH:mm");
  static string EventKey(TimedEvent ev,DateTime now)=>now.ToString("yyyyMMdd")+"|"+ev.Time+"|"+ev.Type+"|"+ev.Value;
+
+ static string EscapeTee(string s)=>s.Replace("\\","\\\\").Replace("|","\\|").Replace("'","\\'");
+ static void StopDecoder(ChannelRun r){try{if(r.Decoder!=null&&!r.Decoder.HasExited){r.Decoder.Kill();r.Decoder.WaitForExit(1000);}r.Decoder?.Dispose();}catch{}r.Decoder=null;}
+ void StartDecoder(ChannelRun r,int port){StopDecoder(r);var info=new ProcessStartInfo(ffmpeg){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};foreach(var arg in new[]{"-hide_banner","-loglevel","error","-nostdin","-probesize","500000","-analyzeduration","1000000","-i","udp://127.0.0.1:"+port+"?fifo_size=1000000&overrun_nonfatal=1","-an","-vf","fps=8,scale=640:-2","-c:v","mjpeg","-f","image2","-update","1","-atomic_writing","1","-y",r.Frame})info.ArgumentList.Add(arg);var p=new Process{StartInfo=info};p.ErrorDataReceived+=(_,args)=>{if(args.Data!=null)Log("Program receiver: "+args.Data);};if(!p.Start())throw new Exception("Program receiver failed");p.BeginErrorReadLine();r.Decoder=p;}
 }
