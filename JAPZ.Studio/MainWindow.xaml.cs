@@ -115,7 +115,7 @@ public partial class MainWindow : Window {
  void UpdateStatus(){
   var live=selected!=null&&running.TryGetValue(selected,out var r);
   FooterStatus.Text=running.Count==0?"● OFF AIR":$"● {running.Count} CHANNEL(S) ON AIR";
-  if(live&&r!=null){NowPlaying.Text=System.IO.Path.GetFileName(r.Clip);Elapsed.Text=(DateTime.Now-r.Started).ToString(@"hh\\:mm\\:ss");}
+  if(live&&r!=null){NowPlaying.Text=System.IO.Path.GetFileName(r.Clip);Elapsed.Text=(DateTime.Now-r.Started).ToString(@"hh\:mm\:ss");}
   else{NowPlaying.Text="OFF AIR";Elapsed.Text="00:00:00";}
  }
  static string EscapeFilter(string s)=>s.Replace("\\","/").Replace(":","\\:").Replace("'","\\'");
