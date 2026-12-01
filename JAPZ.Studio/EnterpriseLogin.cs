@@ -20,6 +20,10 @@ public partial class MainWindow {
    var button=new Button{Content=enabled?"ENABLE SELECTED":"DISABLE SELECTED",Margin=new Thickness(0,4,0,0)};
    panel.Children.Add(button);button.Click+=(_,_)=>{try{if(list.SelectedItem is not string item)return;var store=new EnterpriseAccountStore(directory);store.SetEnabled(enterpriseUser.Username,masterPassword.Password,item.Split(" | ")[0],enabled);list.ItemsSource=store.ListUsers();status.Text="Account status updated.";}catch(Exception ex){status.Text=ex.Message;}};
   }
+  var resetPassword=new PasswordBox{Margin=new Thickness(0,4,0,4)};
+  panel.Children.Add(new TextBlock{Text="New password for selected account (12 characters minimum)"});panel.Children.Add(resetPassword);
+  var reset=new Button{Content="RESET SELECTED PASSWORD"};panel.Children.Add(reset);
+  reset.Click+=(_,_)=>{try{if(list.SelectedItem is not string item)return;new EnterpriseAccountStore(directory).ResetPassword(enterpriseUser.Username,masterPassword.Password,item.Split(" | ")[0],resetPassword.Password);resetPassword.Clear();masterPassword.Clear();status.Text="Password reset successfully.";}catch(Exception ex){status.Text=ex.Message;}};
   foreach(var allowed in new[]{true,false}){
    var button=new Button{Content=allowed?"ALLOW CONFIGURATION":"DENY CONFIGURATION",Margin=new Thickness(0,4,0,0)};
    panel.Children.Add(button);button.Click+=(_,_)=>{try{if(list.SelectedItem is not string item)return;new EnterpriseAccountStore(directory).SetConfigurationAccess(enterpriseUser.Username,masterPassword.Password,item.Split(" | ")[0],allowed);status.Text="Configuration privilege updated for next sign-in.";}catch(Exception ex){status.Text=ex.Message;}};
