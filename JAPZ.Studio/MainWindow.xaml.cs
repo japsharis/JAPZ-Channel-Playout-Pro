@@ -56,7 +56,7 @@ public partial class MainWindow : Window {
   if(profiles.Count==0) profiles.Add(new ChannelProfile{Name="JAPZ TV HD"});
   foreach(var p in profiles) Channels.Items.Add(p);
   loading=false; Channels.SelectedIndex=0; EventType.SelectedIndex=0;
-  timer.Tick+=Timer_Tick; timer.Start();
+  timer.Tick+=Timer_Tick; timer.Start(); EnableEnterpriseBackup();
   Closing+=(_,_)=>{foreach(var r in running.Values) EndRun(r);};
  }
  void SaveData(){try {File.WriteAllText(Path.Combine(directory,"channels.json"),JsonSerializer.Serialize(profiles,new JsonSerializerOptions{WriteIndented=true}));}catch(Exception ex){Diagnostic.Text=ex.Message;}}
