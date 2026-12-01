@@ -6,7 +6,7 @@ using System.Windows.Media.Imaging;
 using System.IO;
 namespace JAPZ.Studio;
 public partial class MainWindow {
- void EnterpriseGraphics_Click(object sender,RoutedEventArgs e){
+ void EnterpriseGraphics_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;
   if(selected==null)return;
   var panel=new StackPanel{Margin=new Thickness(20)};
   var canvas=new Canvas{Width=640,Height=360,Background=Brushes.Black,ClipToBounds=true};
