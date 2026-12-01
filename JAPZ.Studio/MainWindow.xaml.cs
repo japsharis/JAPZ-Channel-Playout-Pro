@@ -121,7 +121,22 @@ public partial class MainWindow : Window {
  void Stop_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.Remove(selected,out var r)){EndRun(r);Log(selected.Name+" STOP");SaveEnterpriseActiveChannels();ProgramFrame.Source=null;UpdateStatus();}}
  void Next_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.TryGetValue(selected,out var r)){r.PendingEvent=null;r.RepeatEvent=null;if(r.ActiveEvent?.Type is "L-shape image" or "L-shape video" or "Scrolling text")r.ResumeClip="";r.Skip=true;StopProcess(r);}}
  static void StopProcess(ChannelRun r){try{if(r.Process!=null&&!r.Process.HasExited)r.Process.Kill(entireProcessTree:true);}catch{}}
+ readonly System.Collections.Generic.HashSet<string> backgroundIncidents=new();
+ void RecordBackgroundIncidents(){
+ try{
+ var current=new System.Collections.Generic.HashSet<string>();
+ foreach(var (c,r) in running){
+ if(r.Process==null||r.Process.HasExited)continue;
+ if(r.BlackSignal)current.Add(c.Name+":black");if(r.FrozenSignal)current.Add(c.Name+":freeze");if(r.SilentSignal)current.Add(c.Name+":silence");
+ if((DateTime.Now-r.Started).TotalSeconds>=5&&(!File.Exists(r.Frame)||(DateTime.UtcNow-File.GetLastWriteTimeUtc(r.Frame)).TotalSeconds>=5))current.Add(c.Name+":stale");
+ }
+ var now=DateTime.UtcNow.ToString("O");var changes=current.Except(backgroundIncidents).Select(x=>now+"\tSTART\t"+x).Concat(backgroundIncidents.Except(current).Select(x=>now+"\tCLEAR\t"+x)).ToArray();
+ if(changes.Length>0)File.AppendAllLines(Path.Combine(directory,"broadcast-incidents.tsv"),changes);
+ backgroundIncidents.Clear();backgroundIncidents.UnionWith(current);
+ }catch(Exception ex){Log("Incident history: "+ex.Message);}
+ }
  void Timer_Tick(object? sender,EventArgs e){
+  RecordBackgroundIncidents();
   Clock.Text=DateTime.Now.ToString("HH:mm:ss");
   foreach(var (c,r) in running.ToArray()){
    try{
