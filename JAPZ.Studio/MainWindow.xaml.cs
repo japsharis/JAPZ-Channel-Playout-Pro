@@ -15,6 +15,7 @@ namespace JAPZ.Studio;
 
 public class ChannelProfile {
  public int OutputHeight {get;set;}=720;
+ public string LowerThird {get;set;}="";
  public int VideoKbps {get;set;}=4500; public int OutputFps {get;set;}=25;
  public bool AutoSignalFailover {get;set;}
  public int SignalFailoverSeconds {get;set;}=10;
@@ -67,6 +68,15 @@ public partial class MainWindow : Window {
   Closing+=(_,_)=>{foreach(var r in running.Values) EndRun(r);};
  }
  bool CanConfigure(){if(enterpriseUser?.CanConfigure==true)return true;MessageBox.Show("Configuration access requires Master or Admin.");return false;}
+ void ConfigureLowerThird_Click(object sender,RoutedEventArgs e){
+ if(!CanConfigure()||selected==null)return;var c=selected;
+ var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
+ panel.Children.Add(new System.Windows.Controls.TextBlock{Text="Lower-third caption (empty disables overlay)"});
+ var caption=new System.Windows.Controls.TextBox{Text=c.LowerThird,MaxLength=120,Margin=new Thickness(0,8,0,12)};panel.Children.Add(caption);
+ var save=new System.Windows.Controls.Button{Content="SAVE LOWER THIRD"};panel.Children.Add(save);
+ var w=new Window{Owner=this,Title="JAPZ | Lower third",Width=460,Height=200,Content=panel,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+ save.Click+=(_,_)=>{c.LowerThird=caption.Text;SaveData();w.Close();};w.ShowDialog();
+ }
  void ConfigureResolution_Click(object sender,RoutedEventArgs e){
  if(!CanConfigure()||selected==null)return;var c=selected;
  var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
@@ -191,7 +201,12 @@ public partial class MainWindow : Window {
    var font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),Path.GetFileName(c.Font));if(!File.Exists(font))font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
    var style=Ints(c.TickerStyle,new[]{30,90},1,500);var colors=c.TickerColors.Split(',');var fc=ColorValue(colors.ElementAtOrDefault(0),"white");var bg=ColorValue(colors.ElementAtOrDefault(1),"black@0.7");var motion=c.Reverse?$"mod(t*{G(style[1])}\\,w+tw)-tw":$"w-mod(t*{G(style[1])}\\,w+tw)";filter+=$";[{last}]drawbox=x=0:y={G(660)}:w={width}:h={G(60)}:color={bg}:t=fill,drawtext=fontfile='{EscapeFilter(font)}':textfile='{EscapeFilter(textPath)}':expansion=none:fontcolor={fc}:fontsize={G(style[0])}:x={motion}:y={G(674)}[v3]";last="v3";
   }
-  filter+=$";[{last}]setsar=1[output]";
+  if(!string.IsNullOrWhiteSpace(c.LowerThird)){
+ var lowerPath=Path.Combine(directory,"lower-"+Guid.NewGuid().ToString("N")+".txt");File.WriteAllText(lowerPath,c.LowerThird);
+ var lowerFont=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
+ if(File.Exists(lowerFont)){filter+=$";[{last}]drawbox=x={G(30)}:y={G(535)}:w={G(850)}:h={G(90)}:color=black@0.75:t=fill,drawtext=fontfile='{EscapeFilter(lowerFont)}':textfile='{EscapeFilter(lowerPath)}':expansion=none:fontcolor=white:fontsize={G(38)}:x={G(50)}:y={G(555)}[lower]";last="lower";}
+ }
+ filter+=$";[{last}]setsar=1[output]";
   a.AddRange(new[]{"-filter_complex",filter,"-map","[output]","-map","0:a:0?","-pix_fmt","yuv420p","-flags","+global_header","-r",Math.Clamp(c.OutputFps,24,60).ToString(),"-g",(Math.Clamp(c.OutputFps,24,60)*2).ToString(),"-c:a","aac","-b:a","128k","-af","volume="+(c.Mute?0:c.Volume).ToString(CultureInfo.InvariantCulture)+",silencedetect=n=-50dB:d=5,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.1.RMS_level,ametadata=print:key=lavfi.astats.2.RMS_level"});
   a.AddRange(EncoderArguments(c));
   var destination=c.Output;if(destination.Equals("hdmi://local",StringComparison.OrdinalIgnoreCase)){var port=6400+profiles.IndexOf(c);destination="udp://127.0.0.1:"+port;var player=Path.Combine(AppContext.BaseDirectory,"bin","ffplay.exe");if(!File.Exists(player))throw new Exception("FFplay is missing");if(r.Display==null||r.Display.HasExited){var ps=new ProcessStartInfo(player){UseShellExecute=false};foreach(var arg in new[]{"-fs","-autoexit","-window_title",c.Name+" HDMI output","udp://127.0.0.1:"+port+"?fifo_size=1000000&overrun_nonfatal=1"})ps.ArgumentList.Add(arg);r.Display=Process.Start(ps);}}
