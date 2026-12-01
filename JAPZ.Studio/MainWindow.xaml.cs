@@ -14,6 +14,7 @@ using Microsoft.Win32;
 namespace JAPZ.Studio;
 
 public class ChannelProfile {
+ public int OutputHeight {get;set;}=720;
  public bool AutoSignalFailover {get;set;}
  public int SignalFailoverSeconds {get;set;}=10;
  public bool ArchiveEnabled {get;set;}
@@ -65,6 +66,14 @@ public partial class MainWindow : Window {
   Closing+=(_,_)=>{foreach(var r in running.Values) EndRun(r);};
  }
  bool CanConfigure(){if(enterpriseUser?.CanConfigure==true)return true;MessageBox.Show("Configuration access requires Master or Admin.");return false;}
+ void ConfigureResolution_Click(object sender,RoutedEventArgs e){
+ if(!CanConfigure()||selected==null)return;var c=selected;
+ var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
+ var choice=new System.Windows.Controls.ComboBox{ItemsSource=new[]{720,1080,2160},SelectedItem=c.OutputHeight,Margin=new Thickness(0,8,0,12)};panel.Children.Add(new System.Windows.Controls.TextBlock{Text="Output height (720 HD / 1080 Full HD / 2160 UHD)"});panel.Children.Add(choice);
+ var save=new System.Windows.Controls.Button{Content="SAVE OUTPUT RESOLUTION"};panel.Children.Add(save);
+ var dialog=new Window{Owner=this,Title="JAPZ | "+c.Name+" output resolution",Width=480,Height=200,Content=panel,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+ save.Click+=(_,_)=>{if(choice.SelectedItem is int h){c.OutputHeight=h;SaveData();dialog.Close();MessageBox.Show("Resolution applies at next encoder launch.");}};dialog.ShowDialog();
+ }
  void ConfigureFailoverDelay_Click(object sender,RoutedEventArgs e){
  if(!CanConfigure()||selected==null)return;var c=selected;
  var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
@@ -181,7 +190,7 @@ public partial class MainWindow : Window {
    var font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),Path.GetFileName(c.Font));if(!File.Exists(font))font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
    var style=Ints(c.TickerStyle,new[]{30,90},1,500);var colors=c.TickerColors.Split(',');var fc=ColorValue(colors.ElementAtOrDefault(0),"white");var bg=ColorValue(colors.ElementAtOrDefault(1),"black@0.7");var motion=c.Reverse?$"mod(t*{style[1]}\\,w+tw)-tw":$"w-mod(t*{style[1]}\\,w+tw)";filter+=$";[{last}]drawbox=x=0:y=660:w=1280:h=60:color={bg}:t=fill,drawtext=fontfile='{EscapeFilter(font)}':textfile='{EscapeFilter(textPath)}':expansion=none:fontcolor={fc}:fontsize={style[0]}:x={motion}:y=674[v3]";last="v3";
   }
-  filter+=$";[{last}]null[output]";
+  var height=c.OutputHeight is 1080 or 2160?c.OutputHeight:720;var width=height*16/9;filter+=$";[{last}]scale={width}:{height}:flags=lanczos,setsar=1[output]";
   a.AddRange(new[]{"-filter_complex",filter,"-map","[output]","-map","0:a:0?","-pix_fmt","yuv420p","-flags","+global_header","-g","50","-c:a","aac","-b:a","128k","-af","volume="+(c.Mute?0:c.Volume).ToString(CultureInfo.InvariantCulture)+",silencedetect=n=-50dB:d=5,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.1.RMS_level,ametadata=print:key=lavfi.astats.2.RMS_level"});
   a.AddRange(EncoderArguments(c));
   var destination=c.Output;if(destination.Equals("hdmi://local",StringComparison.OrdinalIgnoreCase)){var port=6400+profiles.IndexOf(c);destination="udp://127.0.0.1:"+port;var player=Path.Combine(AppContext.BaseDirectory,"bin","ffplay.exe");if(!File.Exists(player))throw new Exception("FFplay is missing");if(r.Display==null||r.Display.HasExited){var ps=new ProcessStartInfo(player){UseShellExecute=false};foreach(var arg in new[]{"-fs","-autoexit","-window_title",c.Name+" HDMI output","udp://127.0.0.1:"+port+"?fifo_size=1000000&overrun_nonfatal=1"})ps.ArgumentList.Add(arg);r.Display=Process.Start(ps);}}
