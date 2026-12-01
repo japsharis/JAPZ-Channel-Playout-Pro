@@ -19,6 +19,14 @@ internal sealed class EnterpriseAccountStore {
   path=Path.Combine(directory,"accounts.json");
   accounts=File.Exists(path)?JsonSerializer.Deserialize<List<EnterpriseAccount>>(File.ReadAllText(path))??throw new InvalidDataException("Invalid accounts"):new();
  }
+ public string[] ListUsers()=>accounts.Select(a=>a.Username+" | "+a.Role+" | "+(a.Enabled?"Enabled":"Disabled")).ToArray();
+ public void SetEnabled(string master,string password,string username,bool enabled){
+  if(Authenticate(master,password)?.Role!="Master")throw new UnauthorizedAccessException("Master authentication required");
+  var a=accounts.FirstOrDefault(x=>string.Equals(x.Username,username.Trim(),StringComparison.OrdinalIgnoreCase))??throw new ArgumentException("Account not found");
+  if(a.Role=="Master")throw new InvalidOperationException("Primary Master cannot be disabled");
+  a.Enabled=enabled;Persist();
+ }
+ void Persist(){Directory.CreateDirectory(Path.GetDirectoryName(path)!);File.WriteAllText(path+".tmp",JsonSerializer.Serialize(accounts));File.Move(path+".tmp",path,true);}
  public bool NeedsSetup=>accounts.Count==0;
  public void CreateMaster(string username,string password){
   if(!NeedsSetup)throw new InvalidOperationException("Master already configured");
