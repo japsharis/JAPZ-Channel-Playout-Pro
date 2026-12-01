@@ -14,6 +14,7 @@ using Microsoft.Win32;
 namespace JAPZ.Studio;
 
 public class ChannelProfile {
+ public bool AutoSignalFailover {get;set;}
  public bool ArchiveEnabled {get;set;}
  public string Name {get;set;}="New Channel"; public string Encoder {get;set;}="CPU";
  public string Output {get;set;}="udp://127.0.0.1:5000";
@@ -40,6 +41,7 @@ public partial class MainWindow : Window {
  bool loading=true; bool seeking; readonly Dictionary<string,TimeSpan> durations=new(); Window? programFull; Image? fullImage;
  ChannelProfile? selected;
  sealed class ChannelRun {
+  public DateTime? SignalFaultSince;
   public volatile bool BlackSignal,FrozenSignal,SilentSignal;
   public Process? Process;
   public int Index;
@@ -62,6 +64,7 @@ public partial class MainWindow : Window {
   Closing+=(_,_)=>{foreach(var r in running.Values) EndRun(r);};
  }
  bool CanConfigure(){if(enterpriseUser?.CanConfigure==true)return true;MessageBox.Show("Configuration access requires Master or Admin.");return false;}
+ void ToggleSignalFailover_Click(object sender,RoutedEventArgs e){if(!CanConfigure()||selected==null)return;selected.AutoSignalFailover=!selected.AutoSignalFailover;SaveData();MessageBox.Show("Automatic signal failover "+(selected.AutoSignalFailover?"enabled":"disabled")+" for "+selected.Name);}
  void ToggleArchive_Click(object sender,RoutedEventArgs e){if(!CanConfigure()||selected==null)return;selected.ArchiveEnabled=!selected.ArchiveEnabled;SaveData();MessageBox.Show("Archive "+(selected.ArchiveEnabled?"enabled":"disabled")+" for next encoder launch. Files: "+Path.Combine(directory,"Archive"));}
  void SaveData(){try {File.WriteAllText(Path.Combine(directory,"channels.json"),JsonSerializer.Serialize(profiles,new JsonSerializerOptions{WriteIndented=true}));}catch(Exception ex){Diagnostic.Text=ex.Message;}}
  void Channels_SelectionChanged(object sender,SelectionChangedEventArgs e){
@@ -112,6 +115,8 @@ public partial class MainWindow : Window {
   Clock.Text=DateTime.Now.ToString("HH:mm:ss");
   foreach(var (c,r) in running.ToArray()){
    try{
+    var fault=c.AutoSignalFailover&&r.Process!=null&&!r.Process.HasExited&&(r.BlackSignal||r.FrozenSignal)&&File.Exists(c.Backup)&&!string.Equals(r.Clip,c.Backup,StringComparison.OrdinalIgnoreCase);
+    if(!fault)r.SignalFaultSince=null;else {r.SignalFaultSince??=DateTime.UtcNow;if(DateTime.UtcNow-r.SignalFaultSince.Value>=TimeSpan.FromSeconds(10)){r.SignalFaultSince=null;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;r.Emergency=true;r.Skip=true;StopProcess(r);Log(c.Name+" automatic signal failover");continue;}}
     if(r.Process!=null&&!r.Process.HasExited&&r.ActiveEvent==null&&r.PendingEvent==null&&!r.Reapply){var now=DateTime.Now;var due=c.Schedule.FirstOrDefault(ev=>IsDue(ev,now)&&r.PlayedEvents.Add(EventKey(ev,now)));if(due!=null){r.ResumeClip=r.Clip;r.ResumeOffset=r.ClipOffset+(now-r.Started);r.PendingEvent=due;r.Skip=true;StopProcess(r);Log(c.Name+" scheduled interruption "+due.Type);}}
     if(r.Process==null||r.Process.HasExited){
      if(r.ActiveEvent!=null&&(r.ActiveEvent.Type is "L-shape image" or "L-shape video" or "Scrolling text")&&!string.IsNullOrEmpty(r.ResumeClip)){r.ResumeOffset+=r.Duration;if(DurationOf(r.ResumeClip)>TimeSpan.Zero&&r.ResumeOffset>=DurationOf(r.ResumeClip))r.ResumeClip="";}
