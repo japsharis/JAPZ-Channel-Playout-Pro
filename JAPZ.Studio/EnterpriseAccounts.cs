@@ -11,6 +11,8 @@ internal sealed class EnterpriseAccount {
  public string Salt {get;set;}="";
  public string Hash {get;set;}="";
  public bool Enabled {get;set;}=true;
+ public List<string>? AllowedChannels {get;set;}
+ public bool CanAccessChannel(string name)=>Role=="Master"||(Enabled&&(AllowedChannels==null||AllowedChannels.Contains(name,StringComparer.OrdinalIgnoreCase)));
  public bool? ConfigurationAccess {get;set;}
  public bool CanConfigure=>Role=="Master"||(Enabled&&(ConfigurationAccess??(Role=="Admin")));
 }
@@ -29,6 +31,12 @@ internal sealed class EnterpriseAccountStore {
   if(a.Role=="Master")throw new InvalidOperationException("Primary Master password cannot be reset here");
   var salt=RandomNumberGenerator.GetBytes(32);
   a.Salt=Convert.ToBase64String(salt);a.Hash=Convert.ToBase64String(Derive(newPassword,salt));Persist();
+ }
+ public void SetChannelAccess(string master,string password,string username,List<string>? channels){
+ if(Authenticate(master,password)?.Role!="Master")throw new UnauthorizedAccessException("Master authentication required");
+ var a=accounts.FirstOrDefault(x=>string.Equals(x.Username,username,StringComparison.OrdinalIgnoreCase))??throw new ArgumentException("Account not found");
+ if(a.Role=="Master")throw new InvalidOperationException("Primary Master always has full access");
+ a.AllowedChannels=channels;Persist();
  }
  public void SetConfigurationAccess(string master,string password,string username,bool enabled){
   if(Authenticate(master,password)?.Role!="Master")throw new UnauthorizedAccessException("Master authentication required");
