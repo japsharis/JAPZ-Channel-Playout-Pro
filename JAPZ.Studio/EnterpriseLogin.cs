@@ -28,6 +28,14 @@ public partial class MainWindow {
    var button=new Button{Content=allowed?"ALLOW CONFIGURATION":"DENY CONFIGURATION",Margin=new Thickness(0,4,0,0)};
    panel.Children.Add(button);button.Click+=(_,_)=>{try{if(list.SelectedItem is not string item)return;new EnterpriseAccountStore(directory).SetConfigurationAccess(enterpriseUser.Username,masterPassword.Password,item.Split(" | ")[0],allowed);status.Text="Configuration privilege updated for next sign-in.";}catch(Exception ex){status.Text=ex.Message;}};
   }
+  var access=new Button{Content="SET SELECTED CHANNEL ACCESS",Margin=new Thickness(0,8,0,0)};panel.Children.Add(access);
+  access.Click+=(_,_)=>{try{if(list.SelectedItem is not string item)return;
+  var p=new StackPanel{Margin=new Thickness(20)};var all=new CheckBox{Content="Allow all channels",IsChecked=false};p.Children.Add(all);
+  var checks=new System.Collections.Generic.List<CheckBox>();foreach(var channel in profiles){var check=new CheckBox{Content=channel.Name};checks.Add(check);p.Children.Add(check);}
+  var save=new Button{Content="SAVE CHANNEL ACCESS",Margin=new Thickness(0,10,0,0)};p.Children.Add(save);
+  var dialog=new Window{Owner=w,Title="Channel privileges",Width=380,Height=420,Content=new ScrollViewer{Content=p}};
+  save.Click+=(_,_)=>{try{var names=new System.Collections.Generic.List<string>();foreach(var check in checks)if(check.IsChecked==true)names.Add((string)check.Content);new EnterpriseAccountStore(directory).SetChannelAccess(enterpriseUser.Username,masterPassword.Password,item.Split(" | ")[0],all.IsChecked==true?null:names);status.Text="Channel privileges saved for next sign-in.";dialog.Close();}catch(Exception ex){MessageBox.Show(ex.Message);}};dialog.ShowDialog();
+  }catch(Exception ex){status.Text=ex.Message;}};
   panel.Children.Add(status);
   create.Click+=(_,_)=>{try{new EnterpriseAccountStore(directory).CreateUser(enterpriseUser.Username,masterPassword.Password,username.Text,password.Password,(string)role.SelectedItem);status.Text="Account created.";list.ItemsSource=new EnterpriseAccountStore(directory).ListUsers();username.Clear();password.Clear();masterPassword.Clear();}catch(Exception ex){status.Text=ex.Message;}};
   w.ShowDialog();
