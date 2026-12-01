@@ -111,7 +111,7 @@ public partial class MainWindow : Window {
  void Monitor_Failed(object sender,ExceptionRoutedEventArgs e){Diagnostic.Text="Video monitor: "+e.ErrorException.Message;}
  void Preview_Click(object sender,RoutedEventArgs e){var m=Playlist.SelectedItem as MediaItem ?? Library.SelectedItem as MediaItem;if(m==null)return;try{Preview.Stop();Preview.Source=new Uri(m.Path);Preview.Play();Diagnostic.Text="Previewing "+m.Name;}catch(Exception ex){Diagnostic.Text=ex.Message;}}
  void PreviewStop_Click(object sender,RoutedEventArgs e){Preview.Stop();}
- void Logo_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;var d=new OpenFileDialog{Filter="PNG logo|*.png|Images|*.png;*.jpg;*.jpeg"};if(d.ShowDialog()==true){LogoPath.Text=d.FileName;UpdateLogoSample();}}
+ void Logo_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;var d=new OpenFileDialog{Filter="Static or animated logo|*.png;*.jpg;*.jpeg;*.gif;*.mov;*.webm;*.mp4|All files|*.*"};if(d.ShowDialog()==true){LogoPath.Text=d.FileName;UpdateLogoSample();}}
  void EventFile_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;var d=new OpenFileDialog{Filter="Media and images|*.mp4;*.mov;*.mkv;*.png;*.jpg;*.jpeg|All files|*.*"};if(d.ShowDialog()==true)EventValue.Text=d.FileName;}
  void AddEvent_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;
   if(selected==null)return;
@@ -184,7 +184,7 @@ public partial class MainWindow : Window {
   var height=c.OutputHeight is 1080 or 2160?c.OutputHeight:720;var width=height*16/9;int G(int v)=> (int)Math.Round(v*height/720.0);int E(int v)=>Math.Max(2,G(v)/2*2);var filter=$"[0:v]scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1[v0]";
   var last="v0";var input=1;
   if((due?.Type=="L-shape image"||due?.Type=="L-shape video")&&File.Exists(due.Value)){a.AddRange(due.Type=="L-shape image"?new[]{"-loop","1","-i",due.Value}:new[]{"-stream_loop","-1","-i",due.Value});var g=Ints(c.LGeometry,new[]{320,0,960,540},0,1280);filter+=$";[v0]scale={E(g[2])}:{E(g[3])}[small];[1:v]scale={width}:{height}[ad];[ad][small]overlay={G(g[0])}:{G(g[1])}:shortest=1[v1]";last="v1";input++;}
-  if(File.Exists(c.Logo)){a.AddRange(new[]{"-loop","1","-i",c.Logo});var geometry=Ints(c.LogoGeometry,new[]{1098,22,160},0,1280);filter+=$";[{input}:v]scale={E(geometry[2])}:-1,format=rgba,colorchannelmixer=aa={c.LogoOpacity.ToString(CultureInfo.InvariantCulture)}[logo];[{last}][logo]overlay={G(geometry[0])}:{G(geometry[1])}:shortest=1[v2]";last="v2";}
+  if(File.Exists(c.Logo)){var animated=new[]{".gif",".mov",".webm",".mp4"}.Contains(Path.GetExtension(c.Logo).ToLowerInvariant());a.AddRange(animated?new[]{"-stream_loop","-1","-i",c.Logo}:new[]{"-loop","1","-i",c.Logo});var geometry=Ints(c.LogoGeometry,new[]{1098,22,160},0,1280);filter+=$";[{input}:v]scale={E(geometry[2])}:-1,format=rgba,colorchannelmixer=aa={c.LogoOpacity.ToString(CultureInfo.InvariantCulture)}[logo];[{last}][logo]overlay={G(geometry[0])}:{G(geometry[1])}:shortest=1[v2]";last="v2";}
   var ticker=due?.Type=="Scrolling text"?due.Value:c.Ticker;
   if(!string.IsNullOrWhiteSpace(ticker)){
    var textPath=Path.Combine(directory,"ticker-"+Guid.NewGuid().ToString("N")+".txt");File.WriteAllText(textPath,ticker);
