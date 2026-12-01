@@ -4,6 +4,19 @@ using System.Windows.Controls;
 namespace JAPZ.Studio;
 public partial class MainWindow {
  EnterpriseAccount? enterpriseUser;
+ void ManageAccounts_Click(object sender,RoutedEventArgs e){
+  if(enterpriseUser?.Role!="Master"){MessageBox.Show("Master access required.");return;}
+  var panel=new StackPanel{Margin=new Thickness(24),Width=380};
+  var masterPassword=new PasswordBox();var username=new TextBox();var password=new PasswordBox();
+  var role=new ComboBox{ItemsSource=new[]{"Admin","Operator"},SelectedIndex=0};
+  var status=new TextBlock{TextWrapping=TextWrapping.Wrap};
+  var create=new Button{Content="CREATE ACCOUNT",Margin=new Thickness(0,16,0,8)};
+  var w=new Window{Title="JAPZ V5 | User management",Owner=this,Content=panel,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+  foreach(var pair in new (string,Control)[]{("Confirm Master password",masterPassword),("New username",username),("New password (12 characters minimum)",password),("Account role",role)}){panel.Children.Add(new TextBlock{Text=pair.Item1,Margin=new Thickness(0,12,0,4)});panel.Children.Add(pair.Item2);}
+  panel.Children.Add(create);panel.Children.Add(status);
+  create.Click+=(_,_)=>{try{new EnterpriseAccountStore(directory).CreateUser(enterpriseUser.Username,masterPassword.Password,username.Text,password.Password,(string)role.SelectedItem);status.Text="Account created.";username.Clear();password.Clear();masterPassword.Clear();}catch(Exception ex){status.Text=ex.Message;}};
+  w.ShowDialog();
+ }
  bool ShowEnterpriseLogin(){
   var store=new EnterpriseAccountStore(directory);
   var setup=store.NeedsSetup;
