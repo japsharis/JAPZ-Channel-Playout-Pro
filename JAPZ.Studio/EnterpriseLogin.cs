@@ -13,8 +13,15 @@ public partial class MainWindow {
   var create=new Button{Content="CREATE ACCOUNT",Margin=new Thickness(0,16,0,8)};
   var w=new Window{Title="JAPZ V5 | User management",Owner=this,Content=panel,SizeToContent=SizeToContent.WidthAndHeight,WindowStartupLocation=WindowStartupLocation.CenterOwner};
   foreach(var pair in new (string,Control)[]{("Confirm Master password",masterPassword),("New username",username),("New password (12 characters minimum)",password),("Account role",role)}){panel.Children.Add(new TextBlock{Text=pair.Item1,Margin=new Thickness(0,12,0,4)});panel.Children.Add(pair.Item2);}
-  panel.Children.Add(create);panel.Children.Add(status);
-  create.Click+=(_,_)=>{try{new EnterpriseAccountStore(directory).CreateUser(enterpriseUser.Username,masterPassword.Password,username.Text,password.Password,(string)role.SelectedItem);status.Text="Account created.";username.Clear();password.Clear();masterPassword.Clear();}catch(Exception ex){status.Text=ex.Message;}};
+  panel.Children.Add(create);
+  var list=new ListBox{Height=140,ItemsSource=new EnterpriseAccountStore(directory).ListUsers()};
+  panel.Children.Add(new TextBlock{Text="Existing accounts",Margin=new Thickness(0,12,0,4)});panel.Children.Add(list);
+  foreach(var enabled in new[]{true,false}){
+   var button=new Button{Content=enabled?"ENABLE SELECTED":"DISABLE SELECTED",Margin=new Thickness(0,4,0,0)};
+   panel.Children.Add(button);button.Click+=(_,_)=>{try{if(list.SelectedItem is not string item)return;var store=new EnterpriseAccountStore(directory);store.SetEnabled(enterpriseUser.Username,masterPassword.Password,item.Split(" | ")[0],enabled);list.ItemsSource=store.ListUsers();status.Text="Account status updated.";}catch(Exception ex){status.Text=ex.Message;}};
+  }
+  panel.Children.Add(status);
+  create.Click+=(_,_)=>{try{new EnterpriseAccountStore(directory).CreateUser(enterpriseUser.Username,masterPassword.Password,username.Text,password.Password,(string)role.SelectedItem);status.Text="Account created.";list.ItemsSource=new EnterpriseAccountStore(directory).ListUsers();username.Clear();password.Clear();masterPassword.Clear();}catch(Exception ex){status.Text=ex.Message;}};
   w.ShowDialog();
  }
  bool ShowEnterpriseLogin(){
