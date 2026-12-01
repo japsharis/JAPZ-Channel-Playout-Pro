@@ -10,6 +10,11 @@ public partial class MainWindow {
  void EnterpriseMonitor_Click(object sender,RoutedEventArgs e) {
   if(enterpriseMonitor!=null){enterpriseMonitor.Activate();return;}
   var grid=new DataGrid{IsReadOnly=true,AutoGenerateColumns=true,CanUserAddRows=false,Margin=new Thickness(16),FontSize=15};
+  grid.LoadingRow+=(_,e)=>{
+   var alarm=e.Row.Item?.GetType().GetProperty("Alarms")?.GetValue(e.Row.Item)?.ToString()??"—";
+   e.Row.Background=alarm=="NORMAL"?new SolidColorBrush(Color.FromRgb(20,65,45)):alarm=="—"?new SolidColorBrush(Color.FromRgb(45,49,57)):alarm.Contains("BLACK VIDEO")||alarm.Contains("FROZEN VIDEO")?new SolidColorBrush(Color.FromRgb(125,35,42)):new SolidColorBrush(Color.FromRgb(112,75,22));
+   e.Row.Foreground=Brushes.White;
+  };
   var panel=new DockPanel{Background=new SolidColorBrush(Color.FromRgb(24,27,33))};
   var title=new TextBlock{Text="JAPZ  /  MULTI-CHANNEL OPERATIONS",Foreground=Brushes.White,FontSize=24,Margin=new Thickness(20),FontWeight=FontWeights.Bold};
   DockPanel.SetDock(title,Dock.Top);panel.Children.Add(title);panel.Children.Add(grid);
