@@ -6,7 +6,7 @@ using Microsoft.Win32;
 namespace JAPZ.Studio;
 public partial class MainWindow {
  string StartupMarker=>Path.Combine(directory,"resume-on-login");
- void EnterpriseStartup_Click(object sender,RoutedEventArgs e){
+ void EnterpriseStartup_Click(object sender,RoutedEventArgs e){if(enterpriseUser?.Role!="Master"){System.Windows.MessageBox.Show("Master access required.");return;}
   try{
    using var key=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
    if(File.Exists(StartupMarker)){key.DeleteValue("JAPZStudioV5",false);File.Delete(StartupMarker);MessageBox.Show("Automatic startup disabled.");}
