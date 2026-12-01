@@ -31,7 +31,7 @@ public class TimedEvent {
  public string Display=>$"{(Date.HasValue?Date.Value.ToString("yyyy-MM-dd"):Day)} {Time} | {Type} | {Duration}s x{Repeat} | {Value}";
 }
 public partial class MainWindow : Window {
- readonly string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V4");
+ readonly string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V5");
  readonly List<ChannelProfile> profiles=new();
  readonly Dictionary<ChannelProfile,ChannelRun> running=new();
  readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(250)};
@@ -52,7 +52,7 @@ public partial class MainWindow : Window {
   Directory.CreateDirectory(directory);
   ffmpeg=Path.Combine(AppContext.BaseDirectory,"bin","ffmpeg.exe");
   EngineStatus.Text=File.Exists(ffmpeg)?"FFmpeg bundled and ready":"FFmpeg is missing from the installer";
-  try {var file=Path.Combine(directory,"channels.json");if(!File.Exists(file)) file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V3","channels.json");if(File.Exists(file)) profiles.AddRange(JsonSerializer.Deserialize<List<ChannelProfile>>(File.ReadAllText(file))??new());} catch(Exception ex){Diagnostic.Text="Configuration error: "+ex.Message;}
+  try {var file=Path.Combine(directory,"channels.json");if(!File.Exists(file)) file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V4","channels.json");if(File.Exists(file)) profiles.AddRange(JsonSerializer.Deserialize<List<ChannelProfile>>(File.ReadAllText(file))??new());} catch(Exception ex){Diagnostic.Text="Configuration error: "+ex.Message;}
   if(profiles.Count==0) profiles.Add(new ChannelProfile{Name="JAPZ TV HD"});
   foreach(var p in profiles) Channels.Items.Add(p);
   loading=false; Channels.SelectedIndex=0; EventType.SelectedIndex=0;
