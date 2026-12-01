@@ -14,6 +14,7 @@ using Microsoft.Win32;
 namespace JAPZ.Studio;
 
 public class ChannelProfile {
+ public bool ArchiveEnabled {get;set;}
  public string Name {get;set;}="New Channel"; public string Encoder {get;set;}="CPU";
  public string Output {get;set;}="udp://127.0.0.1:5000";
  public string Logo {get;set;}="";
@@ -60,6 +61,7 @@ public partial class MainWindow : Window {
   Closing+=(_,_)=>{foreach(var r in running.Values) EndRun(r);};
  }
  bool CanConfigure(){if(enterpriseUser?.CanConfigure==true)return true;MessageBox.Show("Configuration access requires Master or Admin.");return false;}
+ void ToggleArchive_Click(object sender,RoutedEventArgs e){if(!CanConfigure()||selected==null)return;selected.ArchiveEnabled=!selected.ArchiveEnabled;SaveData();MessageBox.Show("Archive "+(selected.ArchiveEnabled?"enabled":"disabled")+" for next encoder launch. Files: "+Path.Combine(directory,"Archive"));}
  void SaveData(){try {File.WriteAllText(Path.Combine(directory,"channels.json"),JsonSerializer.Serialize(profiles,new JsonSerializerOptions{WriteIndented=true}));}catch(Exception ex){Diagnostic.Text=ex.Message;}}
  void Channels_SelectionChanged(object sender,SelectionChangedEventArgs e){
   if(loading)return;
@@ -157,7 +159,7 @@ public partial class MainWindow : Window {
   else if(destination.StartsWith("udp://")||destination.StartsWith("srt://"))mux="f=mpegts";
   else throw new Exception("Output must be UDP, SRT, RTMP or an HLS .m3u8 file path");
   var duration=IsNetworkInput(clip)?TimeSpan.Zero:DurationOf(clip)-offset;if(duration<TimeSpan.Zero)duration=TimeSpan.Zero;if(due!=null&&due.Duration>0)duration=duration>TimeSpan.Zero?TimeSpan.FromSeconds(Math.Min(duration.TotalSeconds,due.Duration)):TimeSpan.FromSeconds(due.Duration);if(duration>TimeSpan.Zero)a.AddRange(new[]{"-t",duration.TotalSeconds.ToString(CultureInfo.InvariantCulture)});
-  if(File.Exists(r.Frame))try{File.Delete(r.Frame);}catch{} r.Frame=Path.Combine(directory,"frame-"+Guid.NewGuid().ToString("N")+".jpg");var monitorPort=6500+profiles.IndexOf(c);StartDecoder(r,monitorPort);a.AddRange(new[]{"-f","tee","-use_fifo","1","["+mux+"]"+EscapeTee(destination)+"|[f=mpegts:onfail=ignore]udp://127.0.0.1:"+monitorPort+"?pkt_size=1316"});
+  if(File.Exists(r.Frame))try{File.Delete(r.Frame);}catch{} r.Frame=Path.Combine(directory,"frame-"+Guid.NewGuid().ToString("N")+".jpg");var monitorPort=6500+profiles.IndexOf(c);StartDecoder(r,monitorPort);var archive="";if(c.ArchiveEnabled){var folder=Path.Combine(directory,"Archive");Directory.CreateDirectory(folder);var file=Path.Combine(folder,DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".ts");archive="|[f=mpegts:onfail=ignore]"+EscapeTee(file);}a.AddRange(new[]{"-f","tee","-use_fifo","1","["+mux+"]"+EscapeTee(destination)+"|[f=mpegts:onfail=ignore]udp://127.0.0.1:"+monitorPort+"?pkt_size=1316"+archive});
   var start=new ProcessStartInfo(ffmpeg){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
   foreach(var arg in a)start.ArgumentList.Add(arg);
   var proc=new Process{StartInfo=start,EnableRaisingEvents=true};
