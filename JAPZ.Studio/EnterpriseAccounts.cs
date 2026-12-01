@@ -11,6 +11,8 @@ internal sealed class EnterpriseAccount {
  public string Salt {get;set;}="";
  public string Hash {get;set;}="";
  public bool Enabled {get;set;}=true;
+ public bool? ConfigurationAccess {get;set;}
+ public bool CanConfigure=>Role=="Master"||(Enabled&&(ConfigurationAccess??(Role=="Admin")));
 }
 internal sealed class EnterpriseAccountStore {
  readonly string path;
@@ -20,6 +22,12 @@ internal sealed class EnterpriseAccountStore {
   accounts=File.Exists(path)?JsonSerializer.Deserialize<List<EnterpriseAccount>>(File.ReadAllText(path))??throw new InvalidDataException("Invalid accounts"):new();
  }
  public string[] ListUsers()=>accounts.Select(a=>a.Username+" | "+a.Role+" | "+(a.Enabled?"Enabled":"Disabled")).ToArray();
+ public void SetConfigurationAccess(string master,string password,string username,bool enabled){
+  if(Authenticate(master,password)?.Role!="Master")throw new UnauthorizedAccessException("Master authentication required");
+  var a=accounts.FirstOrDefault(x=>string.Equals(x.Username,username.Trim(),StringComparison.OrdinalIgnoreCase))??throw new ArgumentException("Account not found");
+  if(a.Role=="Master")throw new InvalidOperationException("Primary Master always has full access");
+  a.ConfigurationAccess=enabled;Persist();
+ }
  public void SetEnabled(string master,string password,string username,bool enabled){
   if(Authenticate(master,password)?.Role!="Master")throw new UnauthorizedAccessException("Master authentication required");
   var a=accounts.FirstOrDefault(x=>string.Equals(x.Username,username.Trim(),StringComparison.OrdinalIgnoreCase))??throw new ArgumentException("Account not found");
