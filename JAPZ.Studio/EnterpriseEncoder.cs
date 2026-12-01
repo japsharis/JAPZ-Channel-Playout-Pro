@@ -25,7 +25,7 @@ public partial class MainWindow {
    if(!p.WaitForExit(8000)){p.Kill(true);return false;}return p.ExitCode==0;
   }catch{return false;}
  }
- void TestEncoder_Click(object sender,RoutedEventArgs e){
+ void TestEncoder_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;
   if(selected==null)return;ApplyFields();encoderTests.Clear();
   var args=EncoderArguments(selected);MessageBox.Show("Selected: "+selected.Encoder+"\nEffective encoder: "+args[1],"Encoder test");
  }
