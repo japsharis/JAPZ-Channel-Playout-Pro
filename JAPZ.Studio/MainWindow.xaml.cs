@@ -15,7 +15,7 @@ namespace JAPZ.Studio;
 
 public class ChannelProfile {
  public int OutputHeight {get;set;}=720;
- public string LowerThird {get;set;}="";
+ public string LowerThird {get;set;}=""; public int LowerThirdSeconds {get;set;}=10; public bool LowerThirdAnimated {get;set;}=true;
  public int VideoKbps {get;set;}=4500; public int OutputFps {get;set;}=25;
  public bool AutoSignalFailover {get;set;}
  public int SignalFailoverSeconds {get;set;}=10;
@@ -73,9 +73,11 @@ public partial class MainWindow : Window {
  var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
  panel.Children.Add(new System.Windows.Controls.TextBlock{Text="Lower-third caption (empty disables overlay)"});
  var caption=new System.Windows.Controls.TextBox{Text=c.LowerThird,MaxLength=120,Margin=new Thickness(0,8,0,12)};panel.Children.Add(caption);
+ var animated=new System.Windows.Controls.CheckBox{Content="Fade caption in and out",IsChecked=c.LowerThirdAnimated};panel.Children.Add(animated);
+ var seconds=new System.Windows.Controls.TextBox{Text=c.LowerThirdSeconds.ToString(),Margin=new Thickness(0,6,0,12)};panel.Children.Add(new System.Windows.Controls.TextBlock{Text="Display duration (seconds, 3–120)"});panel.Children.Add(seconds);
  var save=new System.Windows.Controls.Button{Content="SAVE LOWER THIRD"};panel.Children.Add(save);
- var w=new Window{Owner=this,Title="JAPZ | Lower third",Width=460,Height=200,Content=panel,WindowStartupLocation=WindowStartupLocation.CenterOwner};
- save.Click+=(_,_)=>{c.LowerThird=caption.Text;SaveData();w.Close();};w.ShowDialog();
+ var w=new Window{Owner=this,Title="JAPZ | Lower third",Width=460,Height=320,Content=panel,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+ save.Click+=(_,_)=>{if(!int.TryParse(seconds.Text,out var duration)||duration<3||duration>120){MessageBox.Show("Enter 3–120 seconds.");return;}c.LowerThird=caption.Text;c.LowerThirdSeconds=duration;c.LowerThirdAnimated=animated.IsChecked==true;SaveData();w.Close();};w.ShowDialog();
  }
  void ConfigureResolution_Click(object sender,RoutedEventArgs e){
  if(!CanConfigure()||selected==null)return;var c=selected;
@@ -204,7 +206,8 @@ public partial class MainWindow : Window {
   if(!string.IsNullOrWhiteSpace(c.LowerThird)){
  var lowerPath=Path.Combine(directory,"lower-"+Guid.NewGuid().ToString("N")+".txt");File.WriteAllText(lowerPath,c.LowerThird);
  var lowerFont=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
- if(File.Exists(lowerFont)){filter+=$";[{last}]drawbox=x={G(30)}:y={G(535)}:w={G(850)}:h={G(90)}:color=black@0.75:t=fill,drawtext=fontfile='{EscapeFilter(lowerFont)}':textfile='{EscapeFilter(lowerPath)}':expansion=none:fontcolor=white:fontsize={G(38)}:x={G(50)}:y={G(555)}[lower]";last="lower";}
+ var seconds=Math.Clamp(c.LowerThirdSeconds,3,120);var alpha=c.LowerThirdAnimated?$":alpha=\'max(0,min(1,min(t,{seconds}-t)))\'":"";
+ if(File.Exists(lowerFont)){filter+=$";[{last}]drawbox=x={G(30)}:y={G(535)}:w={G(850)}:h={G(90)}:color=black@0.75:t=fill:enable=\'lt(t,{seconds})\',drawtext=fontfile='{EscapeFilter(lowerFont)}':textfile='{EscapeFilter(lowerPath)}':expansion=none:fontcolor=white:fontsize={G(38)}:x={G(50)}:y={G(555)}:enable=\'lt(t,{seconds})\'{alpha}[lower]";last="lower";}
  }
  filter+=$";[{last}]setsar=1[output]";
   a.AddRange(new[]{"-filter_complex",filter,"-map","[output]","-map","0:a:0?","-pix_fmt","yuv420p","-flags","+global_header","-r",Math.Clamp(c.OutputFps,24,60).ToString(),"-g",(Math.Clamp(c.OutputFps,24,60)*2).ToString(),"-c:a","aac","-b:a","128k","-af","volume="+(c.Mute?0:c.Volume).ToString(CultureInfo.InvariantCulture)+",silencedetect=n=-50dB:d=5,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.1.RMS_level,ametadata=print:key=lavfi.astats.2.RMS_level"});
