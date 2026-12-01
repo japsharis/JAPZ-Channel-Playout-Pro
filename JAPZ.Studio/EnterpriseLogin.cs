@@ -20,6 +20,10 @@ public partial class MainWindow {
    var button=new Button{Content=enabled?"ENABLE SELECTED":"DISABLE SELECTED",Margin=new Thickness(0,4,0,0)};
    panel.Children.Add(button);button.Click+=(_,_)=>{try{if(list.SelectedItem is not string item)return;var store=new EnterpriseAccountStore(directory);store.SetEnabled(enterpriseUser.Username,masterPassword.Password,item.Split(" | ")[0],enabled);list.ItemsSource=store.ListUsers();status.Text="Account status updated.";}catch(Exception ex){status.Text=ex.Message;}};
   }
+  foreach(var allowed in new[]{true,false}){
+   var button=new Button{Content=allowed?"ALLOW CONFIGURATION":"DENY CONFIGURATION",Margin=new Thickness(0,4,0,0)};
+   panel.Children.Add(button);button.Click+=(_,_)=>{try{if(list.SelectedItem is not string item)return;new EnterpriseAccountStore(directory).SetConfigurationAccess(enterpriseUser.Username,masterPassword.Password,item.Split(" | ")[0],allowed);status.Text="Configuration privilege updated for next sign-in.";}catch(Exception ex){status.Text=ex.Message;}};
+  }
   panel.Children.Add(status);
   create.Click+=(_,_)=>{try{new EnterpriseAccountStore(directory).CreateUser(enterpriseUser.Username,masterPassword.Password,username.Text,password.Password,(string)role.SelectedItem);status.Text="Account created.";list.ItemsSource=new EnterpriseAccountStore(directory).ListUsers();username.Clear();password.Clear();masterPassword.Clear();}catch(Exception ex){status.Text=ex.Message;}};
   w.ShowDialog();
