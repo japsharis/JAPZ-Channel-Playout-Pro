@@ -15,6 +15,7 @@ namespace JAPZ.Studio;
 
 public class ChannelProfile {
  public bool AutoSignalFailover {get;set;}
+ public int SignalFailoverSeconds {get;set;}=10;
  public bool ArchiveEnabled {get;set;}
  public string Name {get;set;}="New Channel"; public string Encoder {get;set;}="CPU";
  public string Output {get;set;}="udp://127.0.0.1:5000";
@@ -64,6 +65,15 @@ public partial class MainWindow : Window {
   Closing+=(_,_)=>{foreach(var r in running.Values) EndRun(r);};
  }
  bool CanConfigure(){if(enterpriseUser?.CanConfigure==true)return true;MessageBox.Show("Configuration access requires Master or Admin.");return false;}
+ void ConfigureFailoverDelay_Click(object sender,RoutedEventArgs e){
+ if(!CanConfigure()||selected==null)return;var c=selected;
+ var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
+ panel.Children.Add(new System.Windows.Controls.TextBlock{Text="Sustained video fault delay (5–120 seconds)"});
+ var input=new System.Windows.Controls.TextBox{Text=c.SignalFailoverSeconds.ToString(),Margin=new Thickness(0,12,0,12)};panel.Children.Add(input);
+ var save=new System.Windows.Controls.Button{Content="SAVE DELAY"};panel.Children.Add(save);
+ var dialog=new Window{Owner=this,Title="JAPZ | "+c.Name+" failover settings",Width=420,Height=190,Content=panel,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+ save.Click+=(_,_)=>{if(!int.TryParse(input.Text,out var seconds)||seconds<5||seconds>120){MessageBox.Show("Enter 5 to 120 seconds.");return;}c.SignalFailoverSeconds=seconds;SaveData();dialog.Close();};dialog.ShowDialog();
+ }
  void ToggleSignalFailover_Click(object sender,RoutedEventArgs e){if(!CanConfigure()||selected==null)return;selected.AutoSignalFailover=!selected.AutoSignalFailover;SaveData();MessageBox.Show("Automatic signal failover "+(selected.AutoSignalFailover?"enabled":"disabled")+" for "+selected.Name);}
  void ToggleArchive_Click(object sender,RoutedEventArgs e){if(!CanConfigure()||selected==null)return;selected.ArchiveEnabled=!selected.ArchiveEnabled;SaveData();MessageBox.Show("Archive "+(selected.ArchiveEnabled?"enabled":"disabled")+" for next encoder launch. Files: "+Path.Combine(directory,"Archive"));}
  void SaveData(){try {File.WriteAllText(Path.Combine(directory,"channels.json"),JsonSerializer.Serialize(profiles,new JsonSerializerOptions{WriteIndented=true}));}catch(Exception ex){Diagnostic.Text=ex.Message;}}
@@ -116,7 +126,7 @@ public partial class MainWindow : Window {
   foreach(var (c,r) in running.ToArray()){
    try{
     var fault=c.AutoSignalFailover&&r.Process!=null&&!r.Process.HasExited&&(r.BlackSignal||r.FrozenSignal)&&File.Exists(c.Backup)&&!string.Equals(r.Clip,c.Backup,StringComparison.OrdinalIgnoreCase);
-    if(!fault)r.SignalFaultSince=null;else {r.SignalFaultSince??=DateTime.UtcNow;if(DateTime.UtcNow-r.SignalFaultSince.Value>=TimeSpan.FromSeconds(10)){r.SignalFaultSince=null;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;r.Emergency=true;r.Skip=true;StopProcess(r);Log(c.Name+" automatic signal failover");continue;}}
+    if(!fault)r.SignalFaultSince=null;else {r.SignalFaultSince??=DateTime.UtcNow;if(DateTime.UtcNow-r.SignalFaultSince.Value>=TimeSpan.FromSeconds(Math.Clamp(c.SignalFailoverSeconds,5,120))){r.SignalFaultSince=null;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;r.Emergency=true;r.Skip=true;StopProcess(r);Log(c.Name+" automatic signal failover");continue;}}
     if(r.Process!=null&&!r.Process.HasExited&&r.ActiveEvent==null&&r.PendingEvent==null&&!r.Reapply){var now=DateTime.Now;var due=c.Schedule.FirstOrDefault(ev=>IsDue(ev,now)&&r.PlayedEvents.Add(EventKey(ev,now)));if(due!=null){r.ResumeClip=r.Clip;r.ResumeOffset=r.ClipOffset+(now-r.Started);r.PendingEvent=due;r.Skip=true;StopProcess(r);Log(c.Name+" scheduled interruption "+due.Type);}}
     if(r.Process==null||r.Process.HasExited){
      if(r.ActiveEvent!=null&&(r.ActiveEvent.Type is "L-shape image" or "L-shape video" or "Scrolling text")&&!string.IsNullOrEmpty(r.ResumeClip)){r.ResumeOffset+=r.Duration;if(DurationOf(r.ResumeClip)>TimeSpan.Zero&&r.ResumeOffset>=DurationOf(r.ResumeClip))r.ResumeClip="";}
