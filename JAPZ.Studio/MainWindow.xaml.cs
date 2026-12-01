@@ -56,7 +56,7 @@ public partial class MainWindow : Window {
   if(profiles.Count==0) profiles.Add(new ChannelProfile{Name="JAPZ TV HD"});
   foreach(var p in profiles) Channels.Items.Add(p);
   loading=false; Channels.SelectedIndex=0; EventType.SelectedIndex=0;
-  timer.Tick+=Timer_Tick; timer.Start(); EnableEnterpriseBackup();
+  timer.Tick+=Timer_Tick; timer.Start(); EnableEnterpriseBackup(); ResumeEnterpriseChannels();
   Closing+=(_,_)=>{foreach(var r in running.Values) EndRun(r);};
  }
  void SaveData(){try {File.WriteAllText(Path.Combine(directory,"channels.json"),JsonSerializer.Serialize(profiles,new JsonSerializerOptions{WriteIndented=true}));}catch(Exception ex){Diagnostic.Text=ex.Message;}}
@@ -99,9 +99,9 @@ public partial class MainWindow : Window {
   ApplyFields();SaveData();
   if(!File.Exists(ffmpeg)){Diagnostic.Text="FFmpeg missing: "+ffmpeg;return;}
   if(selected.Files.Count==0){Diagnostic.Text="Import a video first";return;}
-  var r=new ChannelRun();try{Launch(selected,r);running[selected]=r;UpdateStatus();}catch(Exception ex){EndRun(r);Diagnostic.Text="Cannot start: "+ex.Message;}
+  var r=new ChannelRun();try{Launch(selected,r);running[selected]=r;SaveEnterpriseActiveChannels();UpdateStatus();}catch(Exception ex){EndRun(r);Diagnostic.Text="Cannot start: "+ex.Message;}
  }
- void Stop_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.Remove(selected,out var r)){EndRun(r);Log(selected.Name+" STOP");ProgramFrame.Source=null;UpdateStatus();}}
+ void Stop_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.Remove(selected,out var r)){EndRun(r);Log(selected.Name+" STOP");SaveEnterpriseActiveChannels();ProgramFrame.Source=null;UpdateStatus();}}
  void Next_Click(object sender,RoutedEventArgs e){if(selected!=null&&running.TryGetValue(selected,out var r)){r.PendingEvent=null;r.RepeatEvent=null;if(r.ActiveEvent?.Type is "L-shape image" or "L-shape video" or "Scrolling text")r.ResumeClip="";r.Skip=true;StopProcess(r);}}
  static void StopProcess(ChannelRun r){try{if(r.Process!=null&&!r.Process.HasExited)r.Process.Kill(entireProcessTree:true);}catch{}}
  void Timer_Tick(object? sender,EventArgs e){
