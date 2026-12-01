@@ -164,7 +164,7 @@ public partial class MainWindow : Window {
   proc.ErrorDataReceived+=(_,e)=>{if(e.Data==null)return;var line=e.Data;foreach(var channel in new[]{1,2}){var key=$"lavfi.astats.{channel}.RMS_level=";var pos=line.IndexOf(key,StringComparison.Ordinal);if(pos>=0){var value=line[(pos+key.Length)..].Trim();var level=double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out var parsed)&&double.IsFinite(parsed)?parsed:-60;if(channel==1)r.Left=level;else r.Right=level;return;}}if(!line.Contains("Parsed_ametadata")&&!line.StartsWith("frame="))try{File.AppendAllText(log,line+Environment.NewLine);}catch{}};
   try{if(!proc.Start())throw new Exception("FFmpeg did not start");proc.BeginErrorReadLine();}catch{StopDecoder(r);throw;}
   r.Process=proc;r.Clip=clip;r.Started=DateTime.Now;
-  r.Duration=duration;Log(c.Name+" PLAY "+clip+(due==null?"":" EVENT "+due.Type));
+  r.Duration=duration;RecordPlayback(c,clip,due,duration);Log(c.Name+" PLAY "+clip+(due==null?"":" EVENT "+due.Type));
  }
 
  static double Number(string s,double fallback,double min,double max)=>double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out var n)&&double.IsFinite(n)?Math.Clamp(n,min,max):fallback;
