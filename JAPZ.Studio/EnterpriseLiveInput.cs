@@ -4,6 +4,11 @@ using System.Windows.Controls;
 namespace JAPZ.Studio;
 public partial class MainWindow {
  static bool IsNetworkInput(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var uri)&&uri.Scheme is "http" or "https" or "rtsp" or "rtmp" or "srt" or "udp";
+ void TakeLiveInput_Click(object sender,RoutedEventArgs e){
+  if(selected==null||Playlist.SelectedItem is not MediaItem item||!IsNetworkInput(item.Path)){MessageBox.Show("Select a network input in the playlist first.");return;}
+  if(!running.TryGetValue(selected,out var run)){MessageBox.Show("Start the channel first.");return;}
+  run.PendingEvent=null;run.RepeatEvent=null;run.ActiveEvent=null;run.ResumeClip=item.Path;run.ResumeOffset=TimeSpan.Zero;run.Reapply=true;run.Skip=true;StopProcess(run);Log(selected.Name+" manual live input take");
+ }
  void AddLiveInput_Click(object sender,RoutedEventArgs e){
   if(selected==null)return;
   var panel=new StackPanel{Margin=new Thickness(20)};
