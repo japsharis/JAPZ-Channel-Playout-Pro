@@ -22,6 +22,14 @@ internal sealed class EnterpriseAccountStore {
   accounts=File.Exists(path)?JsonSerializer.Deserialize<List<EnterpriseAccount>>(File.ReadAllText(path))??throw new InvalidDataException("Invalid accounts"):new();
  }
  public string[] ListUsers()=>accounts.Select(a=>a.Username+" | "+a.Role+" | "+(a.Enabled?"Enabled":"Disabled")).ToArray();
+ public void ResetPassword(string master,string masterPassword,string username,string newPassword){
+  if(Authenticate(master,masterPassword)?.Role!="Master")throw new UnauthorizedAccessException("Master authentication required");
+  if(newPassword.Length<12)throw new ArgumentException("Password must contain at least 12 characters");
+  var a=accounts.FirstOrDefault(x=>string.Equals(x.Username,username.Trim(),StringComparison.OrdinalIgnoreCase))??throw new ArgumentException("Account not found");
+  if(a.Role=="Master")throw new InvalidOperationException("Primary Master password cannot be reset here");
+  var salt=RandomNumberGenerator.GetBytes(32);
+  a.Salt=Convert.ToBase64String(salt);a.Hash=Convert.ToBase64String(Derive(newPassword,salt));Persist();
+ }
  public void SetConfigurationAccess(string master,string password,string username,bool enabled){
   if(Authenticate(master,password)?.Role!="Master")throw new UnauthorizedAccessException("Master authentication required");
   var a=accounts.FirstOrDefault(x=>string.Equals(x.Username,username.Trim(),StringComparison.OrdinalIgnoreCase))??throw new ArgumentException("Account not found");
