@@ -6,6 +6,26 @@ using System.Windows.Media.Imaging;
 using System.IO;
 namespace JAPZ.Studio;
 public partial class MainWindow {
+ void VisualLShape_Click(object sender,RoutedEventArgs e){
+ if(selected==null||!CanConfigure())return;
+ var panel=new StackPanel{Margin=new Thickness(16)};
+ var canvas=new Canvas{Width=640,Height=360,Background=Brushes.DarkGoldenrod,ClipToBounds=true};
+ var programme=new Border{Background=Brushes.DarkSlateGray,BorderBrush=Brushes.White,BorderThickness=new Thickness(1),Child=new TextBlock{Text="PROGRAMME VIDEO",Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
+ canvas.Children.Add(programme);panel.Children.Add(canvas);
+ var g=Ints(LGeometry.Text,new[]{320,0,960,540},0,1280);
+ var width=new Slider{Minimum=320,Maximum=1280,Value=Math.Clamp(g[2],320,1280)};
+ var height=new Slider{Minimum=180,Maximum=720,Value=Math.Clamp(g[3],180,720)};
+ double x=g[0],y=g[1];
+ void Draw(){x=Math.Clamp(x,0,1280-width.Value);y=Math.Clamp(y,0,720-height.Value);programme.Width=width.Value/2;programme.Height=height.Value/2;Canvas.SetLeft(programme,x/2);Canvas.SetTop(programme,y/2);}
+ width.ValueChanged+=(_,_)=>Draw();height.ValueChanged+=(_,_)=>Draw();
+ canvas.MouseLeftButtonDown+=(_,a)=>{var p=a.GetPosition(canvas);x=p.X*2;y=p.Y*2;Draw();};
+ var presets=new ComboBox{ItemsSource=new[]{"Custom","Left + bottom advertisement","Right + bottom advertisement","Left + top advertisement","Right + top advertisement"},SelectedIndex=0};
+ presets.SelectionChanged+=(_,_)=>{if(presets.SelectedIndex<=0)return;width.Value=960;height.Value=540;x=presets.SelectedIndex%2==1?320:0;y=presets.SelectedIndex>=3?180:0;Draw();};
+ panel.Children.Add(presets);panel.Children.Add(new TextBlock{Text="Programme width"});panel.Children.Add(width);panel.Children.Add(new TextBlock{Text="Programme height"});panel.Children.Add(height);
+ var save=new Button{Content="SAVE L-SHAPE LAYOUT",Margin=new Thickness(0,12,0,0)};panel.Children.Add(save);
+ var w=new Window{Owner=this,Title="JAPZ | Visual L-shape advertisement editor",SizeToContent=SizeToContent.WidthAndHeight,Content=panel};
+ save.Click+=(_,_)=>{if(!CanConfigure())return;LGeometry.Text=$"{(int)x},{(int)y},{(int)width.Value/2*2},{(int)height.Value/2*2}";Save_Click(sender,e);w.Close();};Draw();w.ShowDialog();
+ }
  void EnterpriseGraphics_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;
   if(selected==null)return;
   var panel=new StackPanel{Margin=new Thickness(20)};
