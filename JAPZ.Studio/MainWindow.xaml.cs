@@ -32,9 +32,9 @@ public class ChannelProfile {
 public class TimedEvent {
  public string Time {get;set;}="18:00";
  public string Type {get;set;}="Montage";
- public string Value {get;set;}="";
+ public string Value {get;set;}=""; public List<string> CommercialFiles {get;set;}=new();
  public string Day {get;set;}="Daily"; public DateTime? Date {get;set;} public int Duration {get;set;} public int Repeat {get;set;}=1;
- public string Display=>$"{(Date.HasValue?Date.Value.ToString("yyyy-MM-dd"):Day)} {Time} | {Type} | {Duration}s x{Repeat} | {Value}";
+ public string Display=>$"{(Date.HasValue?Date.Value.ToString("yyyy-MM-dd"):Day)} {Time} | {Type} | {Duration}s x{Repeat} | {(CommercialFiles.Count>0?$"{CommercialFiles.Count} commercial clips":Value)}";
 }
 public partial class MainWindow : Window {
  readonly string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V5");
@@ -127,6 +127,16 @@ public partial class MainWindow : Window {
  void PreviewStop_Click(object sender,RoutedEventArgs e){Preview.Stop();}
  void Logo_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;var d=new OpenFileDialog{Filter="Static or animated logo|*.png;*.jpg;*.jpeg;*.gif;*.mov;*.webm;*.mp4|All files|*.*"};if(d.ShowDialog()==true){LogoPath.Text=d.FileName;UpdateLogoSample();}}
  void EventFile_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;var d=new OpenFileDialog{Filter="Media and images|*.mp4;*.mov;*.mkv;*.png;*.jpg;*.jpeg|All files|*.*"};if(d.ShowDialog()==true)EventValue.Text=d.FileName;}
+ void CommercialBreak_Click(object sender,RoutedEventArgs e){
+ if(selected==null||!CanConfigure())return;
+ if(!TimeSpan.TryParseExact(EventTime.Text,"hh\\:mm",null,out _)){Diagnostic.Text="Set commercial break time in HH:MM first.";return;}
+ var picker=new OpenFileDialog{Multiselect=true,Filter="Video advertisements|*.mp4;*.mov;*.mkv;*.avi;*.ts|All files|*.*"};
+ if(picker.ShowDialog()!=true||picker.FileNames.Length==0)return;
+ var files=picker.FileNames.ToList();
+ if(MessageBox.Show("Schedule "+files.Count+" advertisements in file selection order at "+EventTime.Text+"?","Commercial break",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+ selected.Schedule.Add(new TimedEvent{Time=EventTime.Text,Type="Video advertisement",Value=files[0],CommercialFiles=files,Day=EventDay.Text.Trim(),Date=EventDate.SelectedDate,Duration=0,Repeat=files.Count});
+ RefreshLists();SaveData();
+ }
  void AddEvent_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;
   if(selected==null)return;
   if(!TimeSpan.TryParseExact(EventTime.Text,"hh\\:mm",null,out _)){Diagnostic.Text="Use HH:MM, e.g. 18:30";return;}
@@ -191,7 +201,7 @@ public partial class MainWindow : Window {
   var now=DateTime.Now;
   var due=r.Reapply||r.Emergency?null:r.PendingEvent??r.RepeatEvent??(string.IsNullOrEmpty(r.ResumeClip)?c.Schedule.FirstOrDefault(ev=>IsDue(ev,now)&&r.PlayedEvents.Add(EventKey(ev,now))):null);r.PendingEvent=null;r.ActiveEvent=due;
   if(due!=null){if(r.RepeatEvent==null){r.Repeats=Math.Max(1,due.Repeat);r.RepeatEvent=due;}if(--r.Repeats<=0)r.RepeatEvent=null;}
- var offset=TimeSpan.Zero; string clip;if(r.Emergency){clip=c.Backup;r.Emergency=false;r.ResumeClip="";r.Reapply=false;}else if(due!=null&&due.Type is "Montage" or "Video advertisement"){clip=due.Value;}else if(due!=null){if(!string.IsNullOrEmpty(r.ResumeClip)){clip=r.ResumeClip;offset=r.ResumeOffset;}else{clip=c.Files[r.Index++%c.Files.Count];r.ResumeClip=clip;r.ResumeOffset=TimeSpan.Zero;}}else if(!string.IsNullOrEmpty(r.ResumeClip)){clip=r.ResumeClip;offset=r.ResumeOffset;r.ResumeClip="";r.Reapply=false;if(DurationOf(clip)>TimeSpan.Zero&&offset>=DurationOf(clip)){offset=TimeSpan.Zero;clip=c.Files[r.Index++%c.Files.Count];}}else {clip=c.Files[r.Index++%c.Files.Count];}r.ClipOffset=offset;
+ var offset=TimeSpan.Zero; string clip;if(r.Emergency){clip=c.Backup;r.Emergency=false;r.ResumeClip="";r.Reapply=false;}else if(due!=null&&due.Type is "Montage" or "Video advertisement"){clip=due.CommercialFiles.Count>0?due.CommercialFiles[(Math.Max(1,due.Repeat)-1-r.Repeats)%due.CommercialFiles.Count]:due.Value;}else if(due!=null){if(!string.IsNullOrEmpty(r.ResumeClip)){clip=r.ResumeClip;offset=r.ResumeOffset;}else{clip=c.Files[r.Index++%c.Files.Count];r.ResumeClip=clip;r.ResumeOffset=TimeSpan.Zero;}}else if(!string.IsNullOrEmpty(r.ResumeClip)){clip=r.ResumeClip;offset=r.ResumeOffset;r.ResumeClip="";r.Reapply=false;if(DurationOf(clip)>TimeSpan.Zero&&offset>=DurationOf(clip)){offset=TimeSpan.Zero;clip=c.Files[r.Index++%c.Files.Count];}}else {clip=c.Files[r.Index++%c.Files.Count];}r.ClipOffset=offset;
   if(!IsNetworkInput(clip)&&!File.Exists(clip)&&File.Exists(c.Backup))clip=c.Backup;
   if(!IsNetworkInput(clip)&&!File.Exists(clip))throw new FileNotFoundException("Media missing",clip);
   var a=new List<string>{"-hide_banner","-nostdin","-loglevel","info","-filter_complex_threads","1","-re"};if(offset>TimeSpan.Zero&&!IsNetworkInput(clip))a.AddRange(new[]{"-ss",offset.TotalSeconds.ToString(CultureInfo.InvariantCulture)});if(IsNetworkInput(clip)&&Uri.TryCreate(clip,UriKind.Absolute,out var liveUri)&&liveUri.Scheme is "http" or "https")a.AddRange(new[]{"-reconnect","1","-reconnect_streamed","1","-reconnect_on_network_error","1","-reconnect_on_http_error","429,5xx","-reconnect_delay_max","10","-rw_timeout","15000000"});if(IsCaptureInput(clip))a.AddRange(new[]{"-f","dshow","-rtbufsize","256M","-i",clip.Substring(6)});else a.AddRange(new[]{"-i",clip});
