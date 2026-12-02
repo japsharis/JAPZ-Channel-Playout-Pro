@@ -8,6 +8,12 @@ using System.Windows;
 using System.Windows.Controls;
 namespace JAPZ.Studio;
 public partial class MainWindow {
+ void ToggleContinuousPlaylist_Click(object sender,RoutedEventArgs e){
+ if(!CanConfigure()||selected==null)return;
+ if(running.ContainsKey(selected)){MessageBox.Show("Stop the channel before changing playback mode.");return;}
+ if(!selected.ContinuousPlaylist&&MessageBox.Show("Experimental mode: use only matching normalized MP4 files with no scheduled events. Next skips the entire batch. Individual programme timing and reports are unavailable. Enable?","Continuous playlist",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+ selected.ContinuousPlaylist=!selected.ContinuousPlaylist;SaveData();MessageBox.Show(selected.ContinuousPlaylist?"Continuous playlist enabled for eligible files.":"Standard playlist mode enabled.");
+ }
  void PlaylistContinuity_Click(object sender,RoutedEventArgs e){
  if(!CanConfigure()||selected==null)return;
  var files=selected.Files.ToArray();
