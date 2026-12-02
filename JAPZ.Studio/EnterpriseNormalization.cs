@@ -29,15 +29,21 @@ public partial class MainWindow {
  var target=Path.Combine(folder,Path.GetFileNameWithoutExtension(source)+"-"+Guid.NewGuid().ToString("N")+".mp4");
  try{
  status.Text="Normalizing "+Path.GetFileName(source);
+ var probe=Path.Combine(AppContext.BaseDirectory,"bin","ffprobe.exe");
+ var raw=await BroadcastProbe(probe,"-v","quiet","-show_streams","-of","json",source);
+ using var metadata=System.Text.Json.JsonDocument.Parse(raw);
+ bool hasAudio=metadata.RootElement.GetProperty("streams").EnumerateArray().Any(x=>x.TryGetProperty("codec_type",out var type)&&type.GetString()=="audio");
  using var p=new Process{StartInfo=new ProcessStartInfo(ffmpeg){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true}};
- foreach(var arg in new[]{"-nostdin","-hide_banner","-loglevel","error","-i",source,"-map","0:v:0","-map","0:a:0","-vf",$"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}","-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p","-g",(fps*2).ToString(),"-c:a","aac","-ar","48000","-ac","2","-b:a","192k","-movflags","+faststart",target})p.StartInfo.ArgumentList.Add(arg);
+ foreach(var arg in new[]{"-nostdin","-hide_banner","-loglevel","error","-i",source})p.StartInfo.ArgumentList.Add(arg);
+ if(!hasAudio)foreach(var arg in new[]{"-f","lavfi","-i","anullsrc=channel_layout=stereo:sample_rate=48000"})p.StartInfo.ArgumentList.Add(arg);
+ foreach(var arg in new[]{"-map","0:v:0","-map",hasAudio?"0:a:0":"1:a:0","-vf",$"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}","-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p","-g",(fps*2).ToString(),"-c:a","aac","-ar","48000","-ac","2","-b:a","192k","-movflags","+faststart","-shortest",target})p.StartInfo.ArgumentList.Add(arg);
  p.Start();active=p;var errors=p.StandardError.ReadToEndAsync();await p.WaitForExitAsync();var error=await errors;active=null;
  if(cancelled||p.ExitCode!=0||!File.Exists(target))throw new Exception(cancelled?"Cancelled":error);
  c.Library.Add(target);SaveData();ok++;
  }catch(Exception ex){active=null;failed++;try{File.Delete(target);}catch{}Log("Normalization: "+ex.Message);}
  progress.Value++;
  }
- busy=false;cancel.Content="CLOSE";status.Text=$"Completed: {ok} | Failed or cancelled: {failed}. Files saved in {folder}. Original media preserved. Audio stream required.";
+ busy=false;cancel.Content="CLOSE";status.Text=$"Completed: {ok} | Failed or cancelled: {failed}. Files saved in {folder}. Original media preserved. Silent sources receive generated stereo audio.";
  };w.ShowDialog();
  }
 }
