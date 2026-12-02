@@ -129,6 +129,22 @@ public partial class MainWindow : Window {
  void RefreshLists(){if(selected==null)return;Playlist.ItemsSource=null;var start=DateTime.Now;var rundown=new List<MediaItem>();foreach(var f in selected.Files){var item=new MediaItem(f,(IsNetworkInput(f)?TimeSpan.Zero:DurationOf(f))){Start=start};rundown.Add(item);start+=item.Duration;}Playlist.ItemsSource=rundown;Events.ItemsSource=null;Events.ItemsSource=selected.Schedule.ToList();RefreshLibrary();}
  record MediaItem(string Path,TimeSpan Duration){public string Name=>System.IO.Path.GetFileName(Path); public DateTime? Start {get;set;} public string Display=>Start.HasValue?$"{Start:HH:mm:ss}–{Start.Value+Duration:HH:mm:ss}  {Name} ({Duration:hh\\:mm\\:ss})":$"{Name}  {Duration:hh\\:mm\\:ss}"; public BitmapSource? Thumbnail {get;set;}}
  void ApplyFields(){if(selected==null||enterpriseUser?.CanConfigure!=true||!enterpriseUser.CanAccessChannel(selected.Name))return;if(enterpriseUser.Role=="Master")selected.Name=ChannelName.Text.Trim();selected.Encoder=EncoderChoice.Text;selected.Output=OutputUrl.Text.Trim();selected.Logo=LogoPath.Text.Trim();selected.Ticker=TickerText.Text;selected.Backup=BackupPath.Text;selected.Loop=LoopPlaylist.IsChecked==true;selected.Volume=Number(OutputVolume.Text,1,0,1);selected.LogoGeometry=LogoGeometry.Text;selected.LGeometry=LGeometry.Text;selected.LogoOpacity=Number(LogoOpacity.Text,1,0,1);selected.TickerStyle=TickerStyle.Text;selected.TickerColors=TickerColors.Text;selected.Reverse=TickerReverse.IsChecked==true;selected.Mute=MuteOutput.IsChecked==true;selected.Font=Path.GetFileName(TickerFont.Text);}
+ void LiveGraphicsVisibility_Click(object sender,RoutedEventArgs e){
+ if(!CanConfigure()||selected==null)return;var c=selected;
+ var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(16)};
+ var w=new Window{Owner=this,Title="Live graphics text visibility",Width=460,SizeToContent=SizeToContent.Height,Content=panel};
+ panel.Children.Add(new System.Windows.Controls.TextBlock{Text="Hide or restore text on the current encoder. Background bars remain visible; caption timing is unchanged.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,12)});
+ void Add(string title,bool lower,bool show){
+ var b=new System.Windows.Controls.Button{Content=title,Margin=new Thickness(0,4,0,4)};panel.Children.Add(b);
+ b.Click+=(_,_)=>{try{
+ if(!running.TryGetValue(c,out var run)||run.Process==null||run.Process.HasExited)throw new Exception("Channel is not on air.");
+ var path=lower?run.LiveLowerPath:run.LiveTickerPath;if(string.IsNullOrEmpty(path))throw new Exception("Requested graphics filter is not active.");
+ var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";File.WriteAllText(temp,show?(lower?c.LowerThird:c.Ticker):" ");File.Move(temp,path,true);
+ Log(c.Name+" "+title);Diagnostic.Text=title+" — text updated.";
+ }catch(Exception ex){MessageBox.Show(ex.Message);}};
+ }
+ Add("HIDE TICKER TEXT",false,false);Add("RESTORE TICKER TEXT",false,true);Add("HIDE LOWER-THIRD TEXT",true,false);Add("RESTORE LOWER-THIRD TEXT",true,true);w.ShowDialog();
+ }
  void LiveTicker_Click(object sender,RoutedEventArgs e){
  if(!CanConfigure()||selected==null)return;
  var c=selected;var value=TickerText.Text;
