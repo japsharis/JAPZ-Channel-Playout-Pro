@@ -7,6 +7,34 @@ using System.Windows.Threading;
 namespace JAPZ.Studio;
 public partial class MainWindow {
  DispatcherTimer? remoteStatusTimer;
+ void RemoteRequest_Click(object sender,RoutedEventArgs e){
+ if(enterpriseUser?.Role!="Master"){MessageBox.Show("Master access required.");return;}
+ var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(16)};
+ var channel=new System.Windows.Controls.TextBox{Margin=new Thickness(0,6,0,8)};
+ var action=new System.Windows.Controls.ComboBox{ItemsSource=new[]{"Start","Stop","Next","Emergency backup"},SelectedIndex=0};
+ panel.Children.Add(new System.Windows.Controls.TextBlock{Text="Remote channel name"});panel.Children.Add(channel);panel.Children.Add(action);
+ var save=new System.Windows.Controls.Button{Content="SAVE REQUEST",Margin=new Thickness(0,12,0,0)};panel.Children.Add(save);
+ var w=new Window{Owner=this,Title="JAPZ | Remote operation request",Width=420,SizeToContent=SizeToContent.Height,Content=panel};
+ save.Click+=(_,_)=>{if(string.IsNullOrWhiteSpace(channel.Text))return;var d=new Microsoft.Win32.SaveFileDialog{Filter="JSON request|*.json",FileName="JAPZ-request-"+Guid.NewGuid().ToString("N")+".json"};if(d.ShowDialog()!=true)return;try{File.WriteAllText(d.FileName,JsonSerializer.Serialize(new{Id=Guid.NewGuid(),CreatedUtc=DateTime.UtcNow,Channel=channel.Text.Trim(),Action=action.SelectedItem as string}));w.Close();}catch(Exception ex){MessageBox.Show(ex.Message);}};w.ShowDialog();
+ }
+ void ReviewRemoteRequest_Click(object sender,RoutedEventArgs e){
+ if(enterpriseUser?.Role!="Master"){MessageBox.Show("Master access required.");return;}
+ var d=new Microsoft.Win32.OpenFileDialog{Filter="JSON request|*.json"};if(d.ShowDialog()!=true)return;
+ try{
+ if(new FileInfo(d.FileName).Length>16384)throw new Exception("Request too large.");
+ using var doc=JsonDocument.Parse(File.ReadAllText(d.FileName));var root=doc.RootElement;
+ var id=root.GetProperty("Id").GetGuid();var created=root.GetProperty("CreatedUtc").GetDateTime().ToUniversalTime();var age=DateTime.UtcNow-created;
+ if(age.TotalMinutes>5||age.TotalSeconds< -30)throw new Exception("Expired or future-dated request.");
+ var name=root.GetProperty("Channel").GetString();var action=root.GetProperty("Action").GetString();
+ var c=profiles.SingleOrDefault(x=>x.Name==name)??throw new Exception("Unknown channel.");
+ if(action is not ("Start" or "Stop" or "Next" or "Emergency backup"))throw new Exception("Unsupported action.");
+ var folder=Path.Combine(directory,"remote-reviewed");Directory.CreateDirectory(folder);var marker=Path.Combine(folder,id.ToString("N")+".txt");
+ if(File.Exists(marker))throw new Exception("Request already reviewed.");
+ if(MessageBox.Show("UNVERIFIED REQUEST — confirm with the remote operator independently.\nChannel: "+name+"\nAction: "+action+"\nApprove and select channel for manual operation?","Remote request review",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+ using(var stream=new FileStream(marker,FileMode.CreateNew)){}
+ Channels.SelectedItem=c;Log("Remote request reviewed "+id+" "+name+" "+action);MessageBox.Show("Request reviewed. Use the local channel controls to execute the approved action.");
+ }catch(Exception ex){MessageBox.Show(ex.Message);}
+ }
  void RemoteDashboard_Click(object sender,RoutedEventArgs e){
  var d=new Microsoft.Win32.OpenFileDialog{Title="Open authorized remote channel status JSON",Filter="JSON|*.json"};if(d.ShowDialog()!=true)return;
  var path=d.FileName;var panel=new System.Windows.Controls.DockPanel{Margin=new Thickness(16)};
