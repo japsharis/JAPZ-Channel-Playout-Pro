@@ -129,6 +129,25 @@ public partial class MainWindow : Window {
  void RefreshLists(){if(selected==null)return;Playlist.ItemsSource=null;var start=DateTime.Now;var rundown=new List<MediaItem>();foreach(var f in selected.Files){var item=new MediaItem(f,(IsNetworkInput(f)?TimeSpan.Zero:DurationOf(f))){Start=start};rundown.Add(item);start+=item.Duration;}Playlist.ItemsSource=rundown;Events.ItemsSource=null;Events.ItemsSource=selected.Schedule.ToList();RefreshLibrary();}
  record MediaItem(string Path,TimeSpan Duration){public string Name=>System.IO.Path.GetFileName(Path); public DateTime? Start {get;set;} public string Display=>Start.HasValue?$"{Start:HH:mm:ss}–{Start.Value+Duration:HH:mm:ss}  {Name} ({Duration:hh\\:mm\\:ss})":$"{Name}  {Duration:hh\\:mm\\:ss}"; public BitmapSource? Thumbnail {get;set;}}
  void ApplyFields(){if(selected==null||enterpriseUser?.CanConfigure!=true||!enterpriseUser.CanAccessChannel(selected.Name))return;if(enterpriseUser.Role=="Master")selected.Name=ChannelName.Text.Trim();selected.Encoder=EncoderChoice.Text;selected.Output=OutputUrl.Text.Trim();selected.Logo=LogoPath.Text.Trim();selected.Ticker=TickerText.Text;selected.Backup=BackupPath.Text;selected.Loop=LoopPlaylist.IsChecked==true;selected.Volume=Number(OutputVolume.Text,1,0,1);selected.LogoGeometry=LogoGeometry.Text;selected.LGeometry=LGeometry.Text;selected.LogoOpacity=Number(LogoOpacity.Text,1,0,1);selected.TickerStyle=TickerStyle.Text;selected.TickerColors=TickerColors.Text;selected.Reverse=TickerReverse.IsChecked==true;selected.Mute=MuteOutput.IsChecked==true;selected.Font=Path.GetFileName(TickerFont.Text);}
+ void GraphicsPresets_Click(object sender,RoutedEventArgs e){
+ if(!CanConfigure()||selected==null)return;var c=selected;
+ var panel=new StackPanel{Margin=new Thickness(16)};
+ var choice=new ComboBox{ItemsSource=new[]{"News Red","Sports Blue","Gold Premium","Cinema Minimal","Music Studio"},SelectedIndex=0,Margin=new Thickness(0,8,0,12)};
+ panel.Children.Add(new TextBlock{Text="Choose a graphics style. Existing media, captions and output settings are retained.",TextWrapping=TextWrapping.Wrap});panel.Children.Add(choice);
+ var apply=new Button{Content="SAVE GRAPHICS PRESET"};panel.Children.Add(apply);
+ var w=new Window{Owner=this,Title="JAPZ | Broadcast graphics presets",Width=460,SizeToContent=SizeToContent.Height,Content=panel};
+ apply.Click+=(_,_)=>{
+ var preset=choice.SelectedItem as string;
+ var (geometry,opacity,style,colors,lower)=preset switch{
+ "News Red"=>("1098,22,160","1","30,90","white,0xA5162B@0.95","News Red"),
+ "Sports Blue"=>("22,22,180","1","32,120","white,0x153F79@0.95","Sports Blue"),
+ "Gold Premium"=>("1098,22,160","0.9","30,70","black,0xD4AF37@0.95","Gold Premium"),
+ "Cinema Minimal"=>("1098,22,140","0.65","24,55","white,black@0.35","Minimal"),
+ _=>("22,22,160","0.85","32,100","white,black@0.7","Classic")};
+ c.LogoGeometry=LogoGeometry.Text=geometry;c.LogoOpacity=double.Parse(opacity,CultureInfo.InvariantCulture);LogoOpacity.Text=opacity;c.TickerStyle=TickerStyle.Text=style;c.TickerColors=TickerColors.Text=colors;c.LowerThirdStyle=lower;
+ SaveData();Log(c.Name+" graphics preset "+preset);Diagnostic.Text="Preset saved for next encoder launch. Use Save to reapply now (encoder restart).";w.Close();
+ };w.ShowDialog();
+ }
  void LiveGraphicsVisibility_Click(object sender,RoutedEventArgs e){
  if(!CanConfigure()||selected==null)return;var c=selected;
  var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(16)};
