@@ -244,6 +244,7 @@ public partial class MainWindow : Window {
  }
  void Timer_Tick(object? sender,EventArgs e){
   RecordBackgroundIncidents();
+  foreach(var (channel,run) in running.ToArray()) RecordContinuousProgramme(channel,run);
   Clock.Text=DateTime.Now.ToString("HH:mm:ss");
   foreach(var (c,r) in running.ToArray()){
    try{
@@ -268,6 +269,21 @@ public partial class MainWindow : Window {
   }
   if(Preview.NaturalDuration.HasTimeSpan){seeking=true;PreviewSeek.Maximum=Math.Max(1,Preview.NaturalDuration.TimeSpan.TotalSeconds);PreviewSeek.Value=Preview.Position.TotalSeconds;seeking=false;}
  UpdateStatus();
+ }
+ void RecordContinuousProgramme(ChannelProfile channel,ChannelRun run){
+ if(run.BatchTimeline.Count==0)return;
+ var us=System.Threading.Interlocked.Read(ref run.EncodedMicroseconds);if(us<0)return;
+ var position=TimeSpan.FromTicks(Math.Min(us,long.MaxValue/10)*10);
+ for(int i=0;i<run.BatchTimeline.Count;i++){
+ var item=run.BatchTimeline[i];
+ if(position<item.Duration){
+ if(run.BatchReportedIndex!=i){
+ try{RecordPlayback(channel,item.File,null,item.Duration);run.BatchReportedIndex=i;Log(channel.Name+" continuous programme observed at encoder us="+us+" : "+item.File);}catch(Exception ex){Log("Continuous reporting: "+ex.Message);}
+ }
+ break;
+ }
+ position-=item.Duration;
+ }
  }
  void UpdateStatus(){
   ChannelRun? r=null;
