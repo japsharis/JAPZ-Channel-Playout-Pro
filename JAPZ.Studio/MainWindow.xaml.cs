@@ -258,7 +258,7 @@ public partial class MainWindow : Window {
     }
     if(r.Process==null||r.Process.HasExited){
      if(!r.Skip&&r.Process!=null&&r.Process.ExitCode==0&&r.AutomaticBackupSince.HasValue&&string.Equals(r.Clip,c.Backup,StringComparison.OrdinalIgnoreCase)&&File.Exists(c.Backup)){r.Emergency=true;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;Log(c.Name+" repeating automatic emergency backup");}
-     if(r.BatchTimeline.Count>0){var outcome=r.Skip?"Interrupted":r.Process==null?"Unknown":r.Process.ExitCode==0?"Encoder batch completed":"Encoder failed";Log(c.Name+" continuous batch outcome: "+outcome);if(r.BatchReportedIndex>=0)Log(c.Name+" last observed programme: "+r.BatchTimeline[r.BatchReportedIndex].File);}
+     if(r.BatchTimeline.Count>0){var outcome=r.Skip?"Interrupted":r.Process==null?"Unknown":r.Process.ExitCode==0?"Encoder batch completed":"Encoder failed";Log(c.Name+" continuous batch outcome: "+outcome);RecordBatchOutcome(c,"Continuous playlist batch",outcome,System.Threading.Interlocked.Read(ref r.EncodedMicroseconds));if(r.BatchReportedIndex>=0)Log(c.Name+" last observed programme: "+r.BatchTimeline[r.BatchReportedIndex].File);}
      RecordCommercialEnd(c,r,r.Skip?"Interrupted":r.Process==null?"Unknown":r.Process.ExitCode==0?"Encoder completed":"Encoder failed");
      if(r.ActiveEvent!=null&&(r.ActiveEvent.Type is "L-shape image" or "L-shape video" or "Scrolling text")&&!string.IsNullOrEmpty(r.ResumeClip)){r.ResumeOffset+=r.Duration;if(DurationOf(r.ResumeClip)>TimeSpan.Zero&&r.ResumeOffset>=DurationOf(r.ResumeClip))r.ResumeClip="";}
  if(!r.Skip&&r.Process!=null&&r.Process.ExitCode!=0){Log(c.Name+" encoder error "+r.Process.ExitCode);if(!r.BackupUsed&&File.Exists(c.Backup)&&!string.Equals(r.Clip,c.Backup,StringComparison.OrdinalIgnoreCase)){r.Emergency=true;r.BackupUsed=true;r.AutomaticBackupSince=DateTime.UtcNow;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;}else throw new Exception("Encoder failed; check logs");}else r.BackupUsed=false;
@@ -271,6 +271,9 @@ public partial class MainWindow : Window {
   if(Preview.NaturalDuration.HasTimeSpan){seeking=true;PreviewSeek.Maximum=Math.Max(1,Preview.NaturalDuration.TimeSpan.TotalSeconds);PreviewSeek.Value=Preview.Position.TotalSeconds;seeking=false;}
  UpdateStatus();
  }
+ void RecordBatchOutcome(ChannelProfile channel,string file,string outcome,long us){
+ try{var path=Path.Combine(directory,"programme-outcomes.csv");string Q(string v)=>"\""+v.Replace("\"","\"\"")+"\"";if(!File.Exists(path))File.AppendAllText(path,"UTC,Channel,Media,Outcome,EncoderMicroseconds"+Environment.NewLine);File.AppendAllText(path,string.Join(",",Q(DateTime.UtcNow.ToString("O")),Q(channel.Name),Q(file),Q(outcome),us.ToString(CultureInfo.InvariantCulture))+Environment.NewLine);}catch(Exception ex){Log("Programme outcome report: "+ex.Message);}
+ }
  void RecordContinuousProgramme(ChannelProfile channel,ChannelRun run){
  if(run.BatchTimeline.Count==0)return;
  var us=System.Threading.Interlocked.Read(ref run.EncodedMicroseconds);if(us<0)return;
@@ -279,9 +282,9 @@ public partial class MainWindow : Window {
  var item=run.BatchTimeline[i];
  if(position<item.Duration){
  if(run.BatchReportedIndex!=i){
- if(run.BatchReportedIndex>=0&&run.BatchReportedIndex<i)Log(channel.Name+" continuous programme boundary passed: "+run.BatchTimeline[run.BatchReportedIndex].File);
- for(int missed=run.BatchReportedIndex+1;missed<i;missed++)Log(channel.Name+" continuous programme boundary not observed: "+run.BatchTimeline[missed].File);
- try{RecordPlayback(channel,item.File,null,item.Duration);run.BatchReportedIndex=i;Log(channel.Name+" continuous programme observed at encoder us="+us+" : "+item.File);}catch(Exception ex){Log("Continuous reporting: "+ex.Message);}
+ if(run.BatchReportedIndex>=0&&run.BatchReportedIndex<i){Log(channel.Name+" continuous programme boundary passed: "+run.BatchTimeline[run.BatchReportedIndex].File);RecordBatchOutcome(channel,run.BatchTimeline[run.BatchReportedIndex].File,"Boundary passed",us);}
+ for(int missed=run.BatchReportedIndex+1;missed<i;missed++){Log(channel.Name+" continuous programme boundary not observed: "+run.BatchTimeline[missed].File);RecordBatchOutcome(channel,run.BatchTimeline[missed].File,"Transition not observed",us);}
+ try{RecordPlayback(channel,item.File,null,item.Duration);RecordBatchOutcome(channel,item.File,"Start observed",us);run.BatchReportedIndex=i;Log(channel.Name+" continuous programme observed at encoder us="+us+" : "+item.File);}catch(Exception ex){Log("Continuous reporting: "+ex.Message);}
  }
  break;
  }
