@@ -8,9 +8,9 @@ namespace JAPZ.Studio;
 public partial class MainWindow {
  DispatcherTimer? remoteStatusTimer;
  byte[] ReadRemoteKey(){
- var path=Path.Combine(directory,"remote-auth.key");
+ var path=Path.Combine(directory,"remote-auth.dpapi");
  if(!File.Exists(path))throw new Exception("Configure a shared remote authentication key first.");
- var key=Convert.FromBase64String(File.ReadAllText(path).Trim());if(key.Length!=32)throw new Exception("Invalid remote key.");return key;
+ var key=System.Security.Cryptography.ProtectedData.Unprotect(File.ReadAllBytes(path),null,System.Security.Cryptography.DataProtectionScope.CurrentUser);if(key.Length!=32)throw new Exception("Invalid remote key.");return key;
  }
  void RemoteKey_Click(object sender,RoutedEventArgs e){
  if(enterpriseUser?.Role!="Master"){MessageBox.Show("Master access required.");return;}
@@ -21,7 +21,7 @@ public partial class MainWindow {
  var save=new System.Windows.Controls.Button{Content="SAVE KEY"};panel.Children.Add(save);
  var w=new Window{Owner=this,Title="Remote authentication",Width=480,SizeToContent=SizeToContent.Height,Content=panel};
  generate.Click+=(_,_)=>{try{box.Password=Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));Clipboard.SetText(box.Password);}catch(Exception ex){MessageBox.Show(ex.Message);}};
- save.Click+=(_,_)=>{try{var key=Convert.FromBase64String(box.Password.Trim());if(key.Length!=32)throw new Exception("Expected 32 bytes.");File.WriteAllText(Path.Combine(directory,"remote-auth.key"),Convert.ToBase64String(key));w.DialogResult=true;}catch(Exception ex){MessageBox.Show(ex.Message);}};w.ShowDialog();
+ save.Click+=(_,_)=>{try{var key=Convert.FromBase64String(box.Password.Trim());if(key.Length!=32)throw new Exception("Expected 32 bytes.");File.WriteAllBytes(Path.Combine(directory,"remote-auth.dpapi"),System.Security.Cryptography.ProtectedData.Protect(key,null,System.Security.Cryptography.DataProtectionScope.CurrentUser));var legacy=Path.Combine(directory,"remote-auth.key");if(File.Exists(legacy))File.Delete(legacy);w.DialogResult=true;}catch(Exception ex){MessageBox.Show(ex.Message);}};w.ShowDialog();
  }
  void RemoteRequest_Click(object sender,RoutedEventArgs e){
  if(enterpriseUser?.Role!="Master"){MessageBox.Show("Master access required.");return;}
@@ -53,10 +53,15 @@ public partial class MainWindow {
  switch(action){case "Start":Start_Click(sender,e);break;case "Stop":Stop_Click(sender,e);break;case "Next":Next_Click(sender,e);break;case "Emergency backup":Emergency_Click(sender,e);break;}
  var active=running.TryGetValue(c,out var run)&&run.Process!=null&&!run.Process.HasExited;
  var acknowledgement=JsonSerializer.Serialize(new{Id=id,Channel=name,Action=action,ReviewedUtc=DateTime.UtcNow,Result="Local command invoked",EncoderActive=active});
- File.WriteAllText(Path.Combine(folder,id.ToString("N")+".json"),acknowledgement);
+ var ackSignature=Convert.ToBase64String(System.Security.Cryptography.HMACSHA256.HashData(ReadRemoteKey(),System.Text.Encoding.UTF8.GetBytes("ACK:"+acknowledgement)));File.WriteAllText(Path.Combine(folder,id.ToString("N")+".json"),JsonSerializer.Serialize(new{Payload=acknowledgement,Signature=ackSignature}));
  Log("Remote request invoked "+id+" "+name+" "+action);
  MessageBox.Show("Local command invoked. Verify programme output in the confidence monitor.");
  }catch(Exception ex){MessageBox.Show(ex.Message);}
+ }
+ void VerifyRemoteAck_Click(object sender,RoutedEventArgs e){
+ if(enterpriseUser?.Role!="Master"){MessageBox.Show("Master access required.");return;}
+ var d=new Microsoft.Win32.OpenFileDialog{Filter="JSON acknowledgement|*.json"};if(d.ShowDialog()!=true)return;
+ try{if(new FileInfo(d.FileName).Length>16384)throw new Exception("Acknowledgement too large.");using var doc=JsonDocument.Parse(File.ReadAllText(d.FileName));var payload=doc.RootElement.GetProperty("Payload").GetString()??throw new Exception("Missing payload.");var signature=Convert.FromBase64String(doc.RootElement.GetProperty("Signature").GetString()??"");var expected=System.Security.Cryptography.HMACSHA256.HashData(ReadRemoteKey(),System.Text.Encoding.UTF8.GetBytes("ACK:"+payload));if(!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(signature,expected))throw new Exception("Acknowledgement authentication failed.");MessageBox.Show(payload,"Authenticated acknowledgement — match request ID");}catch(Exception ex){MessageBox.Show(ex.Message);}
  }
  void RemoteDashboard_Click(object sender,RoutedEventArgs e){
  var d=new Microsoft.Win32.OpenFileDialog{Title="Open authorized remote channel status JSON",Filter="JSON|*.json"};if(d.ShowDialog()!=true)return;
