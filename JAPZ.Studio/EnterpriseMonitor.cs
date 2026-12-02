@@ -22,6 +22,22 @@ public partial class MainWindow {
   DockPanel.SetDock(audible,Dock.Top);panel.Children.Add(audible);panel.Children.Add(grid);
   var performance=new TextBlock{Foreground=Brushes.White,Margin=new Thickness(20,4,20,8)};
   DockPanel.SetDock(performance,Dock.Top);panel.Children.Insert(panel.Children.Count-1,performance);
+  var gpu=new TextBlock{Foreground=Brushes.White,Margin=new Thickness(20,4,20,8),Text="GPU: sampling..."};
+  DockPanel.SetDock(gpu,Dock.Top);panel.Children.Insert(panel.Children.Count-1,gpu);
+  bool gpuBusy=false;var gpuNext=DateTime.MinValue;bool closed=false;
+  async void SampleGpu(){
+   if(gpuBusy||closed||DateTime.UtcNow<gpuNext)return;gpuBusy=true;
+   try{
+    var info=new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe")){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+    foreach(var arg in new[]{"-NoProfile","-NonInteractive","-Command","$ErrorActionPreference='Stop'; $s=(Get-Counter '\\GPU Engine(*)\\Utilization Percentage').CounterSamples; $s | Group-Object { ($_.InstanceName -replace '^pid_[0-9]+_','') } | ForEach-Object { ($_.Group | Measure-Object CookedValue -Sum).Sum } | Measure-Object -Maximum | Select-Object -ExpandProperty Maximum"})info.ArgumentList.Add(arg);
+    using var proc=System.Diagnostics.Process.Start(info)!;var output=proc.StandardOutput.ReadToEndAsync();var err=proc.StandardError.ReadToEndAsync();using var timeout=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(8));
+    try{await proc.WaitForExitAsync(timeout.Token);}catch(OperationCanceledException){proc.Kill(true);throw;}
+    var value=await output;await err;
+    if(proc.ExitCode!=0||!double.TryParse(value.Trim(),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.CurrentCulture,out var load))throw new Exception();
+    if(!closed)gpu.Text=$"GPU busiest engine (system-wide): {Math.Clamp(load,0,100):F1}%";
+   }catch{if(!closed)gpu.Text="GPU utilization unavailable (Windows GPU counters required)";}
+   finally{gpuBusy=false;gpuNext=DateTime.UtcNow.AddSeconds(5);}
+  }
   var lastTime=DateTime.UtcNow;var lastCpu=TimeSpan.Zero;var encoderCpu=new System.Collections.Generic.Dictionary<int,TimeSpan>();
   var previous=new System.Collections.Generic.HashSet<string>();
   var history=new Button{Content="OPEN INCIDENT HISTORY",Margin=new Thickness(20,4,20,8)};
@@ -32,7 +48,7 @@ public partial class MainWindow {
   var w=new Window{Title="JAPZ V5 | Multi-channel monitoring",Width=1150,Height=620,Owner=this,Content=panel};
   enterpriseMonitor=w;
   var refresh=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
-  void Update(){
+  void Update(){SampleGpu();
   try{using var self=System.Diagnostics.Process.GetCurrentProcess();var now=DateTime.UtcNow;var cpu=self.TotalProcessorTime;var elapsed=(now-lastTime).TotalSeconds;var percent=lastCpu==TimeSpan.Zero||elapsed<=0?0:Math.Clamp((cpu-lastCpu).TotalSeconds/elapsed/Environment.ProcessorCount*100,0,100);lastCpu=cpu;lastTime=now;
   var drive=new System.IO.DriveInfo(System.IO.Path.GetPathRoot(directory)!);
   var nextCpu=new System.Collections.Generic.Dictionary<int,TimeSpan>();double encoderPercent=0;long encoderRam=0;
@@ -47,6 +63,6 @@ public partial class MainWindow {
    if(active&&r!=null){if(r.BlackSignal)alarms.Add(c.Name+":black");if(r.FrozenSignal)alarms.Add(c.Name+":freeze");if(r.SilentSignal)alarms.Add(c.Name+":silence");if(age>=5)alarms.Add(c.Name+":stale");}
    return new {Channel=c.Name,State=active?"ENCODING":"OFF AIR",Confidence=active?(age<5?"FRESH":"NO RECENT FRAME"):"—",Alarms=active&&r!=null?string.Join(" | ",new[]{r.BlackSignal?"BLACK VIDEO":"",r.FrozenSignal?"FROZEN VIDEO":"",r.SilentSignal?"AUDIO SILENCE":"",age>=5?"SIGNAL STALE":""}.Where(x=>x.Length>0).DefaultIfEmpty("NORMAL")):"—",Programme=r==null?"—":System.IO.Path.GetFileName(r.Clip),Left=r==null?"—":r.Left.ToString("F1")+" dB",Right=r==null?"—":r.Right.ToString("F1")+" dB",Queued=c.Files.Count};
   }).ToArray();if(audible.IsChecked==true&&alarms.Except(previous).Any())System.Media.SystemSounds.Exclamation.Play();previous=alarms;}
-  refresh.Tick+=(_,_)=>Update();w.Closed+=(_,_)=>{refresh.Stop();enterpriseMonitor=null;};Update();refresh.Start();w.Show();
+  refresh.Tick+=(_,_)=>Update();w.Closed+=(_,_)=>{closed=true;refresh.Stop();enterpriseMonitor=null;};Update();refresh.Start();w.Show();
  }
 }
