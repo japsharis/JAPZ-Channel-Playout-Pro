@@ -47,6 +47,7 @@ public partial class MainWindow : Window {
  bool loading=true; bool seeking; readonly Dictionary<string,TimeSpan> durations=new(); Window? programFull; Image? fullImage;
  ChannelProfile? selected;
  sealed class ChannelRun {
+  public string LiveTickerPath="";
   public DateTime? SignalFaultSince;
   public DateTime? AutomaticBackupSince;
   public volatile bool BlackSignal,FrozenSignal,SilentSignal;
@@ -116,6 +117,13 @@ public partial class MainWindow : Window {
  void RefreshLists(){if(selected==null)return;Playlist.ItemsSource=null;var start=DateTime.Now;var rundown=new List<MediaItem>();foreach(var f in selected.Files){var item=new MediaItem(f,(IsNetworkInput(f)?TimeSpan.Zero:DurationOf(f))){Start=start};rundown.Add(item);start+=item.Duration;}Playlist.ItemsSource=rundown;Events.ItemsSource=null;Events.ItemsSource=selected.Schedule.ToList();RefreshLibrary();}
  record MediaItem(string Path,TimeSpan Duration){public string Name=>System.IO.Path.GetFileName(Path); public DateTime? Start {get;set;} public string Display=>Start.HasValue?$"{Start:HH:mm:ss}–{Start.Value+Duration:HH:mm:ss}  {Name} ({Duration:hh\\:mm\\:ss})":$"{Name}  {Duration:hh\\:mm\\:ss}"; public BitmapSource? Thumbnail {get;set;}}
  void ApplyFields(){if(selected==null||enterpriseUser?.CanConfigure!=true||!enterpriseUser.CanAccessChannel(selected.Name))return;if(enterpriseUser.Role=="Master")selected.Name=ChannelName.Text.Trim();selected.Encoder=EncoderChoice.Text;selected.Output=OutputUrl.Text.Trim();selected.Logo=LogoPath.Text.Trim();selected.Ticker=TickerText.Text;selected.Backup=BackupPath.Text;selected.Loop=LoopPlaylist.IsChecked==true;selected.Volume=Number(OutputVolume.Text,1,0,1);selected.LogoGeometry=LogoGeometry.Text;selected.LGeometry=LGeometry.Text;selected.LogoOpacity=Number(LogoOpacity.Text,1,0,1);selected.TickerStyle=TickerStyle.Text;selected.TickerColors=TickerColors.Text;selected.Reverse=TickerReverse.IsChecked==true;selected.Mute=MuteOutput.IsChecked==true;selected.Font=Path.GetFileName(TickerFont.Text);}
+ void LiveTicker_Click(object sender,RoutedEventArgs e){
+ if(!CanConfigure()||selected==null)return;
+ var c=selected;var value=TickerText.Text;
+ if(!running.TryGetValue(c,out var run)||run.Process==null||run.Process.HasExited||string.IsNullOrEmpty(run.LiveTickerPath)){Diagnostic.Text="Live ticker requires an active normal ticker. Save settings to enable it first.";return;}
+ if(string.IsNullOrWhiteSpace(value)){Diagnostic.Text="Enter ticker text; disabling the ticker requires settings reapply.";return;}
+ try{var temp=run.LiveTickerPath+"."+Guid.NewGuid().ToString("N")+".tmp";File.WriteAllText(temp,value);File.Move(temp,run.LiveTickerPath,true);c.Ticker=value;SaveData();Diagnostic.Text="Live ticker text updated without encoder restart.";Log(c.Name+" live ticker updated");}catch(Exception ex){Diagnostic.Text=ex.Message;}
+ }
  void Save_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;if(selected==null)return;ApplyFields();SaveData();Channels.Items.Refresh();Diagnostic.Text="Channel settings saved.";if(running.TryGetValue(selected,out var run)&&run.ActiveEvent==null&&!run.Emergency){run.ResumeClip=run.Clip;run.ResumeOffset=run.ClipOffset+(DateTime.Now-run.Started);run.Reapply=true;run.Skip=true;StopProcess(run);Diagnostic.Text="Settings reapplied to current clip (encoder restarts).";}}
  void NewChannel_Click(object sender,RoutedEventArgs e){if(enterpriseUser?.Role!="Master"){MessageBox.Show("Master access required to create channels.");return;}ApplyFields();var p=new ChannelProfile{Name="JAPZ Channel "+(profiles.Count+1),Output="udp://127.0.0.1:"+(5000+profiles.Count)};profiles.Add(p);Channels.Items.Add(p);Channels.SelectedItem=p;SaveData();}
  void Import_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;if(selected==null)return;var d=new OpenFileDialog{Multiselect=true,Filter="Video files|*.mp4;*.mkv;*.mov;*.avi;*.ts;*.mxf;*.webm|All files|*.*"};if(d.ShowDialog()==true){ImportFiles(d.FileNames);}}
@@ -230,11 +238,12 @@ public partial class MainWindow : Window {
   var last="v0";var input=1;
   if((due?.Type=="L-shape image"||due?.Type=="L-shape video")&&File.Exists(due.Value)){a.AddRange(due.Type=="L-shape image"?new[]{"-loop","1","-i",due.Value}:new[]{"-stream_loop","-1","-i",due.Value});var g=Ints(c.LGeometry,new[]{320,0,960,540},0,1280);filter+=$";[v0]scale={E(g[2])}:{E(g[3])}[small];[1:v]scale={width}:{height}[ad];[ad][small]overlay={G(g[0])}:{G(g[1])}:shortest=1[v1]";last="v1";input++;}
   if(File.Exists(c.Logo)){var animated=new[]{".gif",".mov",".webm",".mp4"}.Contains(Path.GetExtension(c.Logo).ToLowerInvariant());a.AddRange(animated?new[]{"-stream_loop","-1","-i",c.Logo}:new[]{"-loop","1","-i",c.Logo});var geometry=Ints(c.LogoGeometry,new[]{1098,22,160},0,1280);filter+=$";[{input}:v]scale={E(geometry[2])}:-1,format=rgba,colorchannelmixer=aa={c.LogoOpacity.ToString(CultureInfo.InvariantCulture)}[logo];[{last}][logo]overlay={G(geometry[0])}:{G(geometry[1])}:shortest=1[v2]";last="v2";}
+  r.LiveTickerPath="";
   var ticker=due?.Type=="Scrolling text"?due.Value:c.Ticker;
   if(!string.IsNullOrWhiteSpace(ticker)){
-   var textPath=Path.Combine(directory,"ticker-"+Guid.NewGuid().ToString("N")+".txt");File.WriteAllText(textPath,ticker);
+   var textPath=Path.Combine(directory,"ticker-"+Guid.NewGuid().ToString("N")+".txt");File.WriteAllText(textPath,ticker);if(due?.Type!="Scrolling text")r.LiveTickerPath=textPath;
    var font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),Path.GetFileName(c.Font));if(!File.Exists(font))font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
-   var style=Ints(c.TickerStyle,new[]{30,90},1,500);var colors=c.TickerColors.Split(',');var fc=ColorValue(colors.ElementAtOrDefault(0),"white");var bg=ColorValue(colors.ElementAtOrDefault(1),"black@0.7");var motion=c.Reverse?$"mod(t*{G(style[1])}\\,w+tw)-tw":$"w-mod(t*{G(style[1])}\\,w+tw)";filter+=$";[{last}]drawbox=x=0:y={G(660)}:w={width}:h={G(60)}:color={bg}:t=fill,drawtext=fontfile='{EscapeFilter(font)}':textfile='{EscapeFilter(textPath)}':expansion=none:fontcolor={fc}:fontsize={G(style[0])}:x={motion}:y={G(674)}[v3]";last="v3";
+   var style=Ints(c.TickerStyle,new[]{30,90},1,500);var colors=c.TickerColors.Split(',');var fc=ColorValue(colors.ElementAtOrDefault(0),"white");var bg=ColorValue(colors.ElementAtOrDefault(1),"black@0.7");var motion=c.Reverse?$"mod(t*{G(style[1])}\\,w+tw)-tw":$"w-mod(t*{G(style[1])}\\,w+tw)";filter+=$";[{last}]drawbox=x=0:y={G(660)}:w={width}:h={G(60)}:color={bg}:t=fill,drawtext=fontfile='{EscapeFilter(font)}':textfile='{EscapeFilter(textPath)}':reload=1:expansion=none:fontcolor={fc}:fontsize={G(style[0])}:x={motion}:y={G(674)}[v3]";last="v3";
   }
   if(!string.IsNullOrWhiteSpace(c.LowerThird)){
  var lowerPath=Path.Combine(directory,"lower-"+Guid.NewGuid().ToString("N")+".txt");File.WriteAllText(lowerPath,c.LowerThird);
