@@ -52,33 +52,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Continuous output probe failed" }
           $seconds = [double]::Parse(($duration | Select-Object -First 1), [Globalization.CultureInfo]::InvariantCulture)
           if ($seconds -lt 3.8 -or $seconds -gt 4.3) { throw "Unexpected continuous duration: $seconds" }
-          if (!(Select-String -Path batch-progress.txt -Pattern '^progress=end
-        run: |
-          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' installer/JAPZ.iss
-          if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
-          $setup = Get-Item installer/output/JAPZ-V5-Offline-Setup.exe
-          if ($setup.Length -lt 1000000) { throw "Installer incomplete" }
-          Get-FileHash $setup.FullName -Algorithm SHA256 | Format-List | Out-File installer/output/SHA256.txt
-      - name: Smoke-test offline installation and startup
-        run: |
-          $install = Join-Path $env:RUNNER_TEMP "JAPZ-V5-smoke"
-          $setup = Resolve-Path installer/output/JAPZ-V5-Offline-Setup.exe
-          $p = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$install") -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Offline installation failed: $($p.ExitCode)" }
-          foreach ($file in @("JAPZ.Studio.exe","bin/ffmpeg.exe","bin/ffprobe.exe","bin/ffplay.exe")) { if (!(Test-Path (Join-Path $install $file))) { throw "Missing installed file $file" } }
-          $app = Start-Process -FilePath (Join-Path $install "JAPZ.Studio.exe") -PassThru
-          Start-Sleep -Seconds 8
-          $app.Refresh()
-          if ($app.HasExited) { throw "Installed app exited at startup: $($app.ExitCode)" }
-          Stop-Process -Id $app.Id
-      - uses: actions/upload-artifact@v4
-        with:
-          name: JAPZ-V5-Offline-Setup
-          path: |
-            installer/output/JAPZ-V5-Offline-Setup.exe
-            installer/output/SHA256.txt
-          if-no-files-found: error
-)) { throw "Missing encoder completion marker" }
+          if (!(Select-String -Path batch-progress.txt -SimpleMatch "progress=end")) { throw "Missing encoder completion marker" }
           & publish/bin/ffmpeg.exe -v error -xerror -i batch-output.mp4 -f null -
           if ($LASTEXITCODE -ne 0) { throw "Continuous output decode failed" }
       - name: Build installer
