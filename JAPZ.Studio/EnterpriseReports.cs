@@ -12,6 +12,21 @@ public partial class MainWindow {
    File.AppendAllText(PlaybackReportPath,string.Join(",",Csv(DateTime.UtcNow.ToString("O")),Csv(c.Name),Csv(clip),Csv(ev?.Type??"Programme"),duration.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),"Encoder started")+Environment.NewLine);
   }catch(Exception ex){Log("Playback report: "+ex.Message);}
  }
+ void RecordCommercialEnd(ChannelProfile c,ChannelRun r,string outcome){
+ if(r.ActiveEvent?.Type!="Video advertisement")return;
+ try{
+ var path=Path.Combine(directory,"commercial-outcomes.csv");
+ if(!File.Exists(path))File.WriteAllText(path,"Ended UTC,Channel,Media,Elapsed seconds,Outcome"+Environment.NewLine);
+ File.AppendAllText(path,string.Join(",",Csv(DateTime.UtcNow.ToString("O")),Csv(c.Name),Csv(r.Clip),Math.Max(0,(DateTime.Now-r.Started).TotalSeconds).ToString("F2",System.Globalization.CultureInfo.InvariantCulture),Csv(outcome))+Environment.NewLine);
+ }catch(Exception ex){Log("Commercial outcome report: "+ex.Message);}
+ }
+ void ExportCommercialOutcomes_Click(object sender,RoutedEventArgs e){
+ if(enterpriseUser?.Role!="Master"){MessageBox.Show("Master access required.");return;}
+ var path=Path.Combine(directory,"commercial-outcomes.csv");
+ if(!File.Exists(path)){MessageBox.Show("No commercial outcomes recorded yet.");return;}
+ var dialog=new SaveFileDialog{Filter="CSV report|*.csv",FileName="JAPZ-commercial-outcomes-"+DateTime.Now.ToString("yyyyMMdd")+".csv"};
+ if(dialog.ShowDialog()==true)try{File.Copy(path,dialog.FileName,true);}catch(Exception ex){MessageBox.Show(ex.Message);}
+ }
  void ExportCommercials_Click(object sender,RoutedEventArgs e){
  if(!File.Exists(PlaybackReportPath)){MessageBox.Show("No playback records yet.");return;}
  var dialog=new SaveFileDialog{Filter="CSV report|*.csv",FileName="JAPZ-commercials-"+DateTime.Now.ToString("yyyyMMdd")+".csv"};
