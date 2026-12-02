@@ -20,6 +20,9 @@ public partial class MainWindow {
   DockPanel.SetDock(title,Dock.Top);panel.Children.Add(title);
   var audible=new CheckBox{Content="Enable audible alarms",Foreground=Brushes.White,Margin=new Thickness(20,4,20,12),IsChecked=false};
   DockPanel.SetDock(audible,Dock.Top);panel.Children.Add(audible);panel.Children.Add(grid);
+  var performance=new TextBlock{Foreground=Brushes.White,Margin=new Thickness(20,4,20,8)};
+  DockPanel.SetDock(performance,Dock.Top);panel.Children.Insert(panel.Children.Count-1,performance);
+  var lastTime=DateTime.UtcNow;var lastCpu=TimeSpan.Zero;
   var previous=new System.Collections.Generic.HashSet<string>();
   var history=new Button{Content="OPEN INCIDENT HISTORY",Margin=new Thickness(20,4,20,8)};
   DockPanel.SetDock(history,Dock.Top);panel.Children.Insert(panel.Children.Count-1,history);
@@ -29,7 +32,12 @@ public partial class MainWindow {
   var w=new Window{Title="JAPZ V5 | Multi-channel monitoring",Width=1150,Height=620,Owner=this,Content=panel};
   enterpriseMonitor=w;
   var refresh=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
-  void Update(){var alarms=new System.Collections.Generic.HashSet<string>();grid.ItemsSource=profiles.Select(c=>{
+  void Update(){
+  try{using var self=System.Diagnostics.Process.GetCurrentProcess();var now=DateTime.UtcNow;var cpu=self.TotalProcessorTime;var elapsed=(now-lastTime).TotalSeconds;var percent=lastCpu==TimeSpan.Zero||elapsed<=0?0:Math.Clamp((cpu-lastCpu).TotalSeconds/elapsed/Environment.ProcessorCount*100,0,100);lastCpu=cpu;lastTime=now;
+  var drive=new System.IO.DriveInfo(System.IO.Path.GetPathRoot(directory)!);
+  performance.Text=$"Studio CPU: {percent:F1}%  |  Studio RAM: {self.WorkingSet64/1048576.0:F0} MB  |  Free disk: {drive.AvailableFreeSpace/1073741824.0:F1} GB  |  Active channels: {running.Count}";
+  }catch{performance.Text="Performance metrics unavailable";}
+  var alarms=new System.Collections.Generic.HashSet<string>();grid.ItemsSource=profiles.Where(c=>enterpriseUser?.CanAccessChannel(c.Name)==true).Select(c=>{
    running.TryGetValue(c,out var r);
    var active=r?.Process!=null&&!r.Process.HasExited;
    var age=r!=null&&System.IO.File.Exists(r.Frame)?(DateTime.UtcNow-System.IO.File.GetLastWriteTimeUtc(r.Frame)).TotalSeconds:double.PositiveInfinity;
