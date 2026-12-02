@@ -47,7 +47,7 @@ public partial class MainWindow : Window {
  bool loading=true; bool seeking; readonly Dictionary<string,TimeSpan> durations=new(); Window? programFull; Image? fullImage;
  ChannelProfile? selected;
  sealed class ChannelRun {
-  public string LiveTickerPath="";
+  public string LiveTickerPath="", LiveLowerPath="";
   public DateTime? SignalFaultSince;
   public DateTime? AutomaticBackupSince;
   public volatile bool BlackSignal,FrozenSignal,SilentSignal;
@@ -73,6 +73,18 @@ public partial class MainWindow : Window {
  }
  bool CanOperateChannel(){if(selected!=null&&enterpriseUser?.CanAccessChannel(selected.Name)==true)return true;MessageBox.Show("Channel access denied.");return false;}
  bool CanConfigure(){if(selected!=null&&!CanOperateChannel())return false;if(enterpriseUser?.CanConfigure==true)return true;MessageBox.Show("Configuration access requires Master or Admin.");return false;}
+ void LiveLowerThird_Click(object sender,RoutedEventArgs e){
+ if(!CanConfigure()||selected==null)return;var c=selected;
+ if(!running.TryGetValue(c,out var run)||run.Process==null||run.Process.HasExited||string.IsNullOrEmpty(run.LiveLowerPath)){Diagnostic.Text="Enable a lower third before live editing.";return;}
+ var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(16)};
+ var input=new System.Windows.Controls.TextBox{Text=c.LowerThird,MaxLength=120,Margin=new Thickness(0,0,0,12)};panel.Children.Add(input);
+ var save=new Button{Content="UPDATE CAPTION"};panel.Children.Add(save);
+ var w=new Window{Owner=this,Title="Live lower-third caption",Width=480,SizeToContent=SizeToContent.Height,Content=panel};
+ save.Click+=(_,_)=>{try{
+ if(!running.TryGetValue(c,out var current)||current!=run||run.Process==null||run.Process.HasExited||string.IsNullOrEmpty(run.LiveLowerPath))throw new Exception("Lower third no longer active.");
+ var temp=run.LiveLowerPath+"."+Guid.NewGuid().ToString("N")+".tmp";File.WriteAllText(temp,input.Text);File.Move(temp,run.LiveLowerPath,true);c.LowerThird=input.Text;SaveData();Log(c.Name+" live lower-third updated");Diagnostic.Text="Caption updated; existing display duration is unchanged.";w.Close();
+ }catch(Exception ex){MessageBox.Show(ex.Message);}};w.ShowDialog();
+ }
  void ConfigureLowerThird_Click(object sender,RoutedEventArgs e){
  if(!CanConfigure()||selected==null)return;var c=selected;
  var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(20)};
@@ -245,12 +257,13 @@ public partial class MainWindow : Window {
    var font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),Path.GetFileName(c.Font));if(!File.Exists(font))font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
    var style=Ints(c.TickerStyle,new[]{30,90},1,500);var colors=c.TickerColors.Split(',');var fc=ColorValue(colors.ElementAtOrDefault(0),"white");var bg=ColorValue(colors.ElementAtOrDefault(1),"black@0.7");var motion=c.Reverse?$"mod(t*{G(style[1])}\\,w+tw)-tw":$"w-mod(t*{G(style[1])}\\,w+tw)";filter+=$";[{last}]drawbox=x=0:y={G(660)}:w={width}:h={G(60)}:color={bg}:t=fill,drawtext=fontfile='{EscapeFilter(font)}':textfile='{EscapeFilter(textPath)}':reload=1:expansion=none:fontcolor={fc}:fontsize={G(style[0])}:x={motion}:y={G(674)}[v3]";last="v3";
   }
+  r.LiveLowerPath="";
   if(!string.IsNullOrWhiteSpace(c.LowerThird)){
  var lowerPath=Path.Combine(directory,"lower-"+Guid.NewGuid().ToString("N")+".txt");File.WriteAllText(lowerPath,c.LowerThird);
  var lowerFont=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
  var seconds=Math.Clamp(c.LowerThirdSeconds,3,120);var alpha=c.LowerThirdAnimated?$":alpha=\'max(0,min(1,min(t,{seconds}-t)))\'":"";
  var (lowerBg,lowerFg,lowerAccent)=c.LowerThirdStyle switch{"News Red"=>("0xA5162B@0.95","white","white"),"Sports Blue"=>("0x153F79@0.95","white","0x41C7FF"),"Gold Premium"=>("0xD4AF37@0.95","black","black"),"Minimal"=>("black@0.35","white","white"),_=>("black@0.75","white","0xD4AF37")};
- if(File.Exists(lowerFont)){filter+=$";[{last}]drawbox=x={G(30)}:y={G(535)}:w={G(850)}:h={G(90)}:color={lowerBg}:t=fill:enable=\'lt(t,{seconds})\',drawbox=x={G(30)}:y={G(535)}:w={G(8)}:h={G(90)}:color={lowerAccent}:t=fill:enable=\'lt(t,{seconds})\',drawtext=fontfile='{EscapeFilter(lowerFont)}':textfile='{EscapeFilter(lowerPath)}':expansion=none:fontcolor={lowerFg}:fontsize={G(38)}:x={G(50)}:y={G(555)}:enable=\'lt(t,{seconds})\'{alpha}[lower]";last="lower";}
+ if(File.Exists(lowerFont)){r.LiveLowerPath=lowerPath;filter+=$";[{last}]drawbox=x={G(30)}:y={G(535)}:w={G(850)}:h={G(90)}:color={lowerBg}:t=fill:enable=\'lt(t,{seconds})\',drawbox=x={G(30)}:y={G(535)}:w={G(8)}:h={G(90)}:color={lowerAccent}:t=fill:enable=\'lt(t,{seconds})\',drawtext=fontfile='{EscapeFilter(lowerFont)}':textfile='{EscapeFilter(lowerPath)}':reload=1:expansion=none:fontcolor={lowerFg}:fontsize={G(38)}:x={G(50)}:y={G(555)}:enable=\'lt(t,{seconds})\'{alpha}[lower]";last="lower";}
  }
  filter+=$";[{last}]setsar=1[output]";
   a.AddRange(new[]{"-filter_complex",filter,"-map","[output]","-map","0:a:0?","-pix_fmt","yuv420p","-flags","+global_header","-r",Math.Clamp(c.OutputFps,24,60).ToString(),"-g",(Math.Clamp(c.OutputFps,24,60)*2).ToString(),"-c:a","aac","-b:a","128k","-af","volume="+(c.Mute?0:c.Volume).ToString(CultureInfo.InvariantCulture)+",silencedetect=n=-50dB:d=5,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.1.RMS_level,ametadata=print:key=lavfi.astats.2.RMS_level"});
