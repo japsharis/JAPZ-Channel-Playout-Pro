@@ -127,12 +127,24 @@ public partial class MainWindow : Window {
  void PreviewStop_Click(object sender,RoutedEventArgs e){Preview.Stop();}
  void Logo_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;var d=new OpenFileDialog{Filter="Static or animated logo|*.png;*.jpg;*.jpeg;*.gif;*.mov;*.webm;*.mp4|All files|*.*"};if(d.ShowDialog()==true){LogoPath.Text=d.FileName;UpdateLogoSample();}}
  void EventFile_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;var d=new OpenFileDialog{Filter="Media and images|*.mp4;*.mov;*.mkv;*.png;*.jpg;*.jpeg|All files|*.*"};if(d.ShowDialog()==true)EventValue.Text=d.FileName;}
+ bool EditCommercialOrder(List<string> files){
+ var panel=new System.Windows.Controls.DockPanel{Margin=new Thickness(16)};
+ var buttons=new System.Windows.Controls.StackPanel{Orientation=System.Windows.Controls.Orientation.Horizontal};
+ System.Windows.Controls.DockPanel.SetDock(buttons,System.Windows.Controls.Dock.Bottom);panel.Children.Add(buttons);
+ var list=new System.Windows.Controls.ListBox{ItemsSource=files};panel.Children.Add(list);
+ var w=new Window{Owner=this,Title="JAPZ | Commercial sequence",Width=750,Height=420,Content=panel};
+ void MoveAd(int delta){var i=list.SelectedIndex;var j=i+delta;if(i<0||j<0||j>=files.Count)return;(files[i],files[j])=(files[j],files[i]);list.Items.Refresh();list.SelectedIndex=j;}
+ foreach(var item in new[]{("MOVE UP",-1),("MOVE DOWN",1),("REMOVE",0)}){var b=new Button{Content=item.Item1,Margin=new Thickness(4)};buttons.Children.Add(b);b.Click+=(_,_)=>{if(item.Item2!=0)MoveAd(item.Item2);else if(list.SelectedIndex>=0&&files.Count>1){files.RemoveAt(list.SelectedIndex);list.Items.Refresh();}};}
+ var ok=new Button{Content="CONFIRM ORDER",Margin=new Thickness(4)};buttons.Children.Add(ok);ok.Click+=(_,_)=>w.DialogResult=true;
+ return w.ShowDialog()==true;
+ }
  void CommercialBreak_Click(object sender,RoutedEventArgs e){
  if(selected==null||!CanConfigure())return;
  if(!TimeSpan.TryParseExact(EventTime.Text,"hh\\:mm",null,out _)){Diagnostic.Text="Set commercial break time in HH:MM first.";return;}
  var picker=new OpenFileDialog{Multiselect=true,Filter="Video advertisements|*.mp4;*.mov;*.mkv;*.avi;*.ts|All files|*.*"};
  if(picker.ShowDialog()!=true||picker.FileNames.Length==0)return;
  var files=picker.FileNames.ToList();
+ if(!EditCommercialOrder(files))return;
  if(MessageBox.Show("Schedule "+files.Count+" advertisements in file selection order at "+EventTime.Text+"?","Commercial break",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
  selected.Schedule.Add(new TimedEvent{Time=EventTime.Text,Type="Video advertisement",Value=files[0],CommercialFiles=files,Day=EventDay.Text.Trim(),Date=EventDate.SelectedDate,Duration=0,Repeat=files.Count});
  RefreshLists();SaveData();
