@@ -30,9 +30,16 @@ public partial class MainWindow {
  if(action is not ("Start" or "Stop" or "Next" or "Emergency backup"))throw new Exception("Unsupported action.");
  var folder=Path.Combine(directory,"remote-reviewed");Directory.CreateDirectory(folder);var marker=Path.Combine(folder,id.ToString("N")+".txt");
  if(File.Exists(marker))throw new Exception("Request already reviewed.");
- if(MessageBox.Show("UNVERIFIED REQUEST — confirm with the remote operator independently.\nChannel: "+name+"\nAction: "+action+"\nApprove and select channel for manual operation?","Remote request review",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+ if(MessageBox.Show("UNVERIFIED REQUEST — confirm with the remote operator independently.\nChannel: "+name+"\nAction: "+action+"\nApprove and execute this operation locally?","Remote request review",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
  using(var stream=new FileStream(marker,FileMode.CreateNew)){}
- Channels.SelectedItem=c;Log("Remote request reviewed "+id+" "+name+" "+action);MessageBox.Show("Request reviewed. Use the local channel controls to execute the approved action.");
+ Channels.SelectedItem=c;
+ if(selected!=c)throw new Exception("Channel selection failed.");
+ switch(action){case "Start":Start_Click(sender,e);break;case "Stop":Stop_Click(sender,e);break;case "Next":Next_Click(sender,e);break;case "Emergency backup":Emergency_Click(sender,e);break;}
+ var active=running.TryGetValue(c,out var run)&&run.Process!=null&&!run.Process.HasExited;
+ var acknowledgement=JsonSerializer.Serialize(new{Id=id,Channel=name,Action=action,ReviewedUtc=DateTime.UtcNow,Result="Local command invoked",EncoderActive=active});
+ File.WriteAllText(Path.Combine(folder,id.ToString("N")+".json"),acknowledgement);
+ Log("Remote request invoked "+id+" "+name+" "+action);
+ MessageBox.Show("Local command invoked. Verify programme output in the confidence monitor.");
  }catch(Exception ex){MessageBox.Show(ex.Message);}
  }
  void RemoteDashboard_Click(object sender,RoutedEventArgs e){
