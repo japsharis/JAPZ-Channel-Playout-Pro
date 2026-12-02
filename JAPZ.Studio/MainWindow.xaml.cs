@@ -164,7 +164,7 @@ public partial class MainWindow : Window {
   if(selected.Files.Count==0){Diagnostic.Text="Import a video first";return;}
   var r=new ChannelRun();try{Launch(selected,r);running[selected]=r;SaveEnterpriseActiveChannels();UpdateStatus();}catch(Exception ex){EndRun(r);Diagnostic.Text="Cannot start: "+ex.Message;}
  }
- void Stop_Click(object sender,RoutedEventArgs e){if(!CanOperateChannel())return;if(selected!=null&&running.Remove(selected,out var r)){EndRun(r);Log(selected.Name+" STOP");SaveEnterpriseActiveChannels();ProgramFrame.Source=null;UpdateStatus();}}
+ void Stop_Click(object sender,RoutedEventArgs e){if(!CanOperateChannel())return;if(selected!=null&&running.Remove(selected,out var r)){RecordCommercialEnd(selected,r,"Operator stopped");EndRun(r);Log(selected.Name+" STOP");SaveEnterpriseActiveChannels();ProgramFrame.Source=null;UpdateStatus();}}
  void Next_Click(object sender,RoutedEventArgs e){if(!CanOperateChannel())return;if(selected!=null&&running.TryGetValue(selected,out var r)){r.PendingEvent=null;r.RepeatEvent=null;if(r.ActiveEvent?.Type is "L-shape image" or "L-shape video" or "Scrolling text")r.ResumeClip="";r.Skip=true;StopProcess(r);}}
  static void StopProcess(ChannelRun r){try{if(r.Process!=null&&!r.Process.HasExited)r.Process.Kill(entireProcessTree:true);}catch{}}
  readonly System.Collections.Generic.HashSet<string> backgroundIncidents=new();
@@ -190,6 +190,7 @@ public partial class MainWindow : Window {
     if(!fault)r.SignalFaultSince=null;else {r.SignalFaultSince??=DateTime.UtcNow;if(DateTime.UtcNow-r.SignalFaultSince.Value>=TimeSpan.FromSeconds(Math.Clamp(c.SignalFailoverSeconds,5,120))){r.SignalFaultSince=null;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;r.Emergency=true;r.Skip=true;StopProcess(r);Log(c.Name+" automatic signal failover");continue;}}
     if(r.Process!=null&&!r.Process.HasExited&&r.ActiveEvent==null&&r.PendingEvent==null&&!r.Reapply){var now=DateTime.Now;var due=c.Schedule.FirstOrDefault(ev=>IsDue(ev,now)&&r.PlayedEvents.Add(EventKey(ev,now)));if(due!=null){r.ResumeClip=r.Clip;r.ResumeOffset=r.ClipOffset+(now-r.Started);r.PendingEvent=due;r.Skip=true;StopProcess(r);Log(c.Name+" scheduled interruption "+due.Type);}}
     if(r.Process==null||r.Process.HasExited){
+     RecordCommercialEnd(c,r,r.Skip?"Interrupted":r.Process==null?"Unknown":r.Process.ExitCode==0?"Encoder completed":"Encoder failed");
      if(r.ActiveEvent!=null&&(r.ActiveEvent.Type is "L-shape image" or "L-shape video" or "Scrolling text")&&!string.IsNullOrEmpty(r.ResumeClip)){r.ResumeOffset+=r.Duration;if(DurationOf(r.ResumeClip)>TimeSpan.Zero&&r.ResumeOffset>=DurationOf(r.ResumeClip))r.ResumeClip="";}
  if(!r.Skip&&r.Process!=null&&r.Process.ExitCode!=0){Log(c.Name+" encoder error "+r.Process.ExitCode);if(!r.BackupUsed&&File.Exists(c.Backup)){r.Emergency=true;r.BackupUsed=true;}else throw new Exception("Encoder failed; check logs");}else r.BackupUsed=false;
  if(!c.Loop&&r.Index>=c.Files.Count&&!r.Emergency&&r.RepeatEvent==null&&r.PendingEvent==null&&string.IsNullOrEmpty(r.ResumeClip)){EndRun(r);running.Remove(c);SaveEnterpriseActiveChannels();continue;}
