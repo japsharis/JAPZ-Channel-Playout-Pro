@@ -39,6 +39,48 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Stop-Process -Id $decoder.Id -ErrorAction SilentlyContinue; throw "Tee encoding failed" }
           if (!$decoder.WaitForExit(10000)) { Stop-Process -Id $decoder.Id; throw "Confidence decoder timed out" }
           if ($decoder.ExitCode -ne 0 -or !(Test-Path confidence.jpg)) { throw "Confidence decode failed" }
+      - name: Verify continuous normalized playlist
+        run: |
+          foreach ($i in 1,2) {
+            & publish/bin/ffmpeg.exe -hide_banner -loglevel error -f lavfi -i "testsrc2=size=320x180:rate=25" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 2 -c:v libx264 -pix_fmt yuv420p -g 50 -c:a aac -ac 2 -y "batch-$i.mp4"
+            if ($LASTEXITCODE -ne 0) { throw "Test source creation failed" }
+          }
+          @("ffconcat version 1.0","file 'batch-1.mp4'","file 'batch-2.mp4'") | Set-Content -Encoding ascii batch.ffconcat
+          & publish/bin/ffmpeg.exe -hide_banner -loglevel error -progress batch-progress.txt -nostats -f concat -safe 0 -i batch.ffconcat -map 0:v -map 0:a -c:v libx264 -pix_fmt yuv420p -c:a aac -y batch-output.mp4
+          if ($LASTEXITCODE -ne 0) { throw "Continuous encoding failed" }
+          $duration = & publish/bin/ffprobe.exe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 batch-output.mp4
+          if ($LASTEXITCODE -ne 0) { throw "Continuous output probe failed" }
+          $seconds = [double]::Parse(($duration | Select-Object -First 1), [Globalization.CultureInfo]::InvariantCulture)
+          if ($seconds -lt 3.8 -or $seconds -gt 4.3) { throw "Unexpected continuous duration: $seconds" }
+          if (!(Select-String -Path batch-progress.txt -Pattern '^progress=end
+        run: |
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' installer/JAPZ.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+          $setup = Get-Item installer/output/JAPZ-V5-Offline-Setup.exe
+          if ($setup.Length -lt 1000000) { throw "Installer incomplete" }
+          Get-FileHash $setup.FullName -Algorithm SHA256 | Format-List | Out-File installer/output/SHA256.txt
+      - name: Smoke-test offline installation and startup
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP "JAPZ-V5-smoke"
+          $setup = Resolve-Path installer/output/JAPZ-V5-Offline-Setup.exe
+          $p = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$install") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Offline installation failed: $($p.ExitCode)" }
+          foreach ($file in @("JAPZ.Studio.exe","bin/ffmpeg.exe","bin/ffprobe.exe","bin/ffplay.exe")) { if (!(Test-Path (Join-Path $install $file))) { throw "Missing installed file $file" } }
+          $app = Start-Process -FilePath (Join-Path $install "JAPZ.Studio.exe") -PassThru
+          Start-Sleep -Seconds 8
+          $app.Refresh()
+          if ($app.HasExited) { throw "Installed app exited at startup: $($app.ExitCode)" }
+          Stop-Process -Id $app.Id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JAPZ-V5-Offline-Setup
+          path: |
+            installer/output/JAPZ-V5-Offline-Setup.exe
+            installer/output/SHA256.txt
+          if-no-files-found: error
+)) { throw "Missing encoder completion marker" }
+          & publish/bin/ffmpeg.exe -v error -xerror -i batch-output.mp4 -f null -
+          if ($LASTEXITCODE -ne 0) { throw "Continuous output decode failed" }
       - name: Build installer
         run: |
           & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' installer/JAPZ.iss
