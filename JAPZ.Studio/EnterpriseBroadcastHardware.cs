@@ -12,6 +12,21 @@ public partial class MainWindow {
  if(await Task.WhenAny(p.WaitForExitAsync(),Task.Delay(12000)) is Task finished&&!p.HasExited){try{p.Kill(true);}catch{}return "Probe timed out.";}
  return await stdout+"\n"+await stderr;
  }
+ void DeckLinkCompatibility_Click(object sender,RoutedEventArgs e){
+ if(!CanConfigure())return;
+ var panel=new StackPanel{Margin=new Thickness(16)};
+ var result=new TextBox{IsReadOnly=true,TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,Height=300,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};panel.Children.Add(result);
+ var w=new Window{Owner=this,Title="JAPZ | DeckLink output compatibility",Width=740,SizeToContent=SizeToContent.Height,Content=panel};
+ w.Loaded+=async (_,_)=>{try{
+ result.Text="Checking encoder backend...";
+ var devices=await BroadcastProbe(ffmpeg,"-hide_banner","-devices");
+ if(!System.Text.RegularExpressions.Regex.IsMatch(devices,@"(?im)^\s*[D ]E\s+decklink\b")){result.Text="DeckLink output is not supported by the bundled FFmpeg build. An SDK-enabled FFmpeg build and compatible Desktop Video driver are required. Existing channel output is unchanged.";return;}
+ var sinks=await BroadcastProbe(ffmpeg,"-hide_banner","-sinks","decklink");
+ var help=await BroadcastProbe(ffmpeg,"-hide_banner","-h","muxer=decklink");
+ result.Text="DECKLINK OUTPUT DEVICES\n"+sinks+"\nOUTPUT OPTIONS\n"+help+"\nDiagnostic only: no physical signal is transmitted.";
+ }catch(Exception ex){result.Text=ex.Message;}};
+ w.ShowDialog();
+ }
  void BroadcastHardware_Click(object sender,RoutedEventArgs e){
  if(!CanConfigure())return;
  var panel=new DockPanel{Margin=new Thickness(16)};
