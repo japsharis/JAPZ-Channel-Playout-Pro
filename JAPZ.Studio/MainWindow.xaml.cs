@@ -19,6 +19,8 @@ public class ChannelProfile {
  public int VideoKbps {get;set;}=4500; public int OutputFps {get;set;}=25;
  public bool AutoSignalFailover {get;set;}
  public int SignalFailoverSeconds {get;set;}=10;
+ public bool AutoPrimaryRetry {get;set;}
+ public int PrimaryRetrySeconds {get;set;}=60;
  public bool ArchiveEnabled {get;set;}
  public string Name {get;set;}="New Channel"; public string Encoder {get;set;}="CPU";
  public string Output {get;set;}="udp://127.0.0.1:5000";
@@ -46,6 +48,7 @@ public partial class MainWindow : Window {
  ChannelProfile? selected;
  sealed class ChannelRun {
   public DateTime? SignalFaultSince;
+  public DateTime? AutomaticBackupSince;
   public volatile bool BlackSignal,FrozenSignal,SilentSignal;
   public Process? Process;
   public int Index;
@@ -187,8 +190,13 @@ public partial class MainWindow : Window {
   foreach(var (c,r) in running.ToArray()){
    try{
     var fault=c.AutoSignalFailover&&r.Process!=null&&!r.Process.HasExited&&(r.BlackSignal||r.FrozenSignal)&&File.Exists(c.Backup)&&!string.Equals(r.Clip,c.Backup,StringComparison.OrdinalIgnoreCase);
-    if(!fault)r.SignalFaultSince=null;else {r.SignalFaultSince??=DateTime.UtcNow;if(DateTime.UtcNow-r.SignalFaultSince.Value>=TimeSpan.FromSeconds(Math.Clamp(c.SignalFailoverSeconds,5,120))){r.SignalFaultSince=null;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;r.Emergency=true;r.Skip=true;StopProcess(r);Log(c.Name+" automatic signal failover");continue;}}
+    if(!fault)r.SignalFaultSince=null;else {r.SignalFaultSince??=DateTime.UtcNow;if(DateTime.UtcNow-r.SignalFaultSince.Value>=TimeSpan.FromSeconds(Math.Clamp(c.SignalFailoverSeconds,5,120))){r.SignalFaultSince=null;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;r.Emergency=true;r.AutomaticBackupSince=DateTime.UtcNow;r.Skip=true;StopProcess(r);Log(c.Name+" automatic signal failover");continue;}}
     if(r.Process!=null&&!r.Process.HasExited&&r.ActiveEvent==null&&r.PendingEvent==null&&!r.Reapply){var now=DateTime.Now;var due=c.Schedule.FirstOrDefault(ev=>IsDue(ev,now)&&r.PlayedEvents.Add(EventKey(ev,now)));if(due!=null){r.ResumeClip=r.Clip;r.ResumeOffset=r.ClipOffset+(now-r.Started);r.PendingEvent=due;r.Skip=true;StopProcess(r);Log(c.Name+" scheduled interruption "+due.Type);}}
+    if(r.AutomaticBackupSince.HasValue&&string.Equals(r.Clip,c.Backup,StringComparison.OrdinalIgnoreCase)&&r.Process!=null&&!r.Process.HasExited&&c.AutoPrimaryRetry&&(DateTime.UtcNow-r.AutomaticBackupSince.Value).TotalSeconds>=Math.Clamp(c.PrimaryRetrySeconds,30,600)){
+     var candidates=Enumerable.Range(0,c.Files.Count).Select(i=>(Math.Max(0,r.Index)+i)%c.Files.Count).Where(i=>!string.Equals(c.Files[i],c.Backup,StringComparison.OrdinalIgnoreCase)&&!IsNetworkInput(c.Files[i])&&File.Exists(c.Files[i])).ToArray();
+     if(candidates.Length>0){r.AutomaticBackupSince=null;r.Index=candidates[0];r.Emergency=false;r.BackupUsed=false;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;r.Skip=true;StopProcess(r);Log(c.Name+" automatic local primary retry");continue;}
+     r.AutomaticBackupSince=DateTime.UtcNow;
+    }
     if(r.Process==null||r.Process.HasExited){
      RecordCommercialEnd(c,r,r.Skip?"Interrupted":r.Process==null?"Unknown":r.Process.ExitCode==0?"Encoder completed":"Encoder failed");
      if(r.ActiveEvent!=null&&(r.ActiveEvent.Type is "L-shape image" or "L-shape video" or "Scrolling text")&&!string.IsNullOrEmpty(r.ResumeClip)){r.ResumeOffset+=r.Duration;if(DurationOf(r.ResumeClip)>TimeSpan.Zero&&r.ResumeOffset>=DurationOf(r.ResumeClip))r.ResumeClip="";}
@@ -284,14 +292,23 @@ public partial class MainWindow : Window {
  void ProgramFull_Click(object sender,RoutedEventArgs e){if(programFull!=null){programFull.Activate();return;}fullImage=new Image{Source=ProgramFrame.Source,Stretch=System.Windows.Media.Stretch.Uniform};var w=new Window{WindowState=WindowState.Maximized,WindowStyle=WindowStyle.None,Background=System.Windows.Media.Brushes.Black,Content=fullImage};programFull=w;w.KeyDown+=(_,args)=>{if(args.Key==System.Windows.Input.Key.Escape)w.Close();};w.Closed+=(_,_)=>{programFull=null;fullImage=null;};w.Show();}
  void ReadFrame(ChannelRun r){try{if(!File.Exists(r.Frame))return;using var stream=new FileStream(r.Frame,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);var bitmap=new BitmapImage();bitmap.BeginInit();bitmap.CacheOption=BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();bitmap.Freeze();ProgramFrame.Source=bitmap;if(fullImage!=null)fullImage.Source=bitmap;}catch{}}
  void BackupFile_Click(object sender,RoutedEventArgs e){if(!CanConfigure())return;var d=new OpenFileDialog{Filter="Video|*.mp4;*.mov;*.mkv;*.avi;*.ts"};if(d.ShowDialog()==true)BackupPath.Text=d.FileName;}
+ void ConfigurePrimaryRetry_Click(object sender,RoutedEventArgs e){
+ if(!CanConfigure()||selected==null)return;var c=selected;
+ var panel=new System.Windows.Controls.StackPanel{Margin=new Thickness(16)};
+ var enabled=new System.Windows.Controls.CheckBox{Content="Retry available local primary media after automatic failover",IsChecked=c.AutoPrimaryRetry};panel.Children.Add(enabled);
+ panel.Children.Add(new System.Windows.Controls.TextBlock{Text="Retry delay (30–600 seconds)"});var input=new System.Windows.Controls.TextBox{Text=c.PrimaryRetrySeconds.ToString()};panel.Children.Add(input);
+ var save=new Button{Content="SAVE",Margin=new Thickness(0,12,0,0)};panel.Children.Add(save);
+ var w=new Window{Owner=this,Title="Primary recovery settings",Width=500,SizeToContent=SizeToContent.Height,Content=panel};
+ save.Click+=(_,_)=>{if(!int.TryParse(input.Text,out var seconds)||seconds<30||seconds>600){MessageBox.Show("Enter 30–600 seconds.");return;}c.AutoPrimaryRetry=enabled.IsChecked==true;c.PrimaryRetrySeconds=seconds;SaveData();w.Close();};w.ShowDialog();
+ }
  void ReturnPrimary_Click(object sender,RoutedEventArgs e){if(!CanOperateChannel())return;
  if(selected==null||!running.TryGetValue(selected,out var r))return;
  if(!string.Equals(r.Clip,selected.Backup,StringComparison.OrdinalIgnoreCase)){Diagnostic.Text="Channel is not playing the configured backup.";return;}
  if(selected.Files.Count==0||!selected.Files.Any(f=>!string.Equals(f,selected.Backup,StringComparison.OrdinalIgnoreCase)&&(IsNetworkInput(f)||File.Exists(f)))){Diagnostic.Text="No available primary programme.";return;}
  var index=Enumerable.Range(0,selected.Files.Count).Select(i=>(Math.Max(0,r.Index)+i)%selected.Files.Count).First(i=>!string.Equals(selected.Files[i],selected.Backup,StringComparison.OrdinalIgnoreCase)&&(IsNetworkInput(selected.Files[i])||File.Exists(selected.Files[i])));
- r.Index=index;r.Emergency=false;r.BackupUsed=false;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;r.Skip=true;StopProcess(r);Log(selected.Name+" operator return to primary playlist");
+ r.AutomaticBackupSince=null;r.Index=index;r.Emergency=false;r.BackupUsed=false;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;r.Skip=true;StopProcess(r);Log(selected.Name+" operator return to primary playlist");
  }
- void Emergency_Click(object sender,RoutedEventArgs e){if(!CanOperateChannel())return;if(selected==null)return;ApplyFields();if(!File.Exists(selected.Backup)){Diagnostic.Text="Select a valid backup clip first.";return;}if(running.TryGetValue(selected,out var r)){r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;r.Emergency=true;r.Skip=true;StopProcess(r);}else{var run=new ChannelRun{Emergency=true};try{if(selected.Files.Count==0)selected.Files.Add(selected.Backup);Launch(selected,run);running[selected]=run;SaveEnterpriseActiveChannels();}catch(Exception ex){Diagnostic.Text=ex.Message;}}Log(selected.Name+" EMERGENCY");}
+ void Emergency_Click(object sender,RoutedEventArgs e){if(!CanOperateChannel())return;if(selected==null)return;ApplyFields();if(!File.Exists(selected.Backup)){Diagnostic.Text="Select a valid backup clip first.";return;}if(running.TryGetValue(selected,out var r)){r.AutomaticBackupSince=null;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;r.Emergency=true;r.Skip=true;StopProcess(r);}else{var run=new ChannelRun{Emergency=true};try{if(selected.Files.Count==0)selected.Files.Add(selected.Backup);Launch(selected,run);running[selected]=run;SaveEnterpriseActiveChannels();}catch(Exception ex){Diagnostic.Text=ex.Message;}}Log(selected.Name+" EMERGENCY");}
  void BackupConfig_Click(object sender,RoutedEventArgs e){ApplyFields();SaveData();var d=new SaveFileDialog{Filter="JSON configuration|*.json",FileName="JAPZ-channels.json"};if(d.ShowDialog()==true)try{File.Copy(Path.Combine(directory,"channels.json"),d.FileName,true);}catch(Exception ex){Diagnostic.Text=ex.Message;}}
  void RestoreConfig_Click(object sender,RoutedEventArgs e){if(enterpriseUser?.Role!="Master"){MessageBox.Show("Master access required.");return;}if(running.Count>0){Diagnostic.Text="Stop channels before restoring.";return;}var d=new OpenFileDialog{Filter="JSON configuration|*.json"};if(d.ShowDialog()==true)try{var restored=JsonSerializer.Deserialize<List<ChannelProfile>>(File.ReadAllText(d.FileName));if(restored==null||restored.Count==0)throw new Exception("Empty configuration");loading=true;selected=null;profiles.Clear();profiles.AddRange(restored);Channels.Items.Clear();foreach(var p in profiles)Channels.Items.Add(p);loading=false;Channels.SelectedIndex=0;SaveData();}catch(Exception ex){loading=false;Diagnostic.Text=ex.Message;}}
  void Logs_Click(object sender,RoutedEventArgs e){var path=Path.Combine(directory,"activity.log");if(!File.Exists(path))File.WriteAllText(path,"JAPZ Activity Log"+Environment.NewLine);Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}
