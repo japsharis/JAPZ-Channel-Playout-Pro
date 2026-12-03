@@ -1,11 +1,11 @@
-<Window x:Class="JAPZ.Studio.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="JAPZ CHANNEL PLAYOUT PRO · V5" WindowState="Maximized" Width="1440" Height="900" MinWidth="1150" MinHeight="760" Background="#101216" Foreground="#E9EDF7" FontFamily="Segoe UI">
+<Window x:Class="JAPZ.Studio.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="JAPZ CHANNEL PLAYOUT PRO · V5" WindowState="Maximized" Width="1440" Height="900" MinWidth="1150" MinHeight="760" Background="#D5D9DE" Foreground="#17202B" FontFamily="Segoe UI">
 <Window.Resources>
-  <SolidColorBrush x:Key="Panel" Color="#20242B"/>
-  <SolidColorBrush x:Key="Line" Color="#30394A"/>
-  <Style TargetType="Button"><Setter Property="Background" Value="#343A43"/><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="13,9"/><Setter Property="Margin" Value="3"/><Setter Property="Cursor" Value="Hand"/></Style>
-  <Style TargetType="TextBox"><Setter Property="Background" Value="#252D3C"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#465064"/><Setter Property="Padding" Value="9,7"/><Setter Property="Margin" Value="0,3,0,9"/></Style>
+  <SolidColorBrush x:Key="Panel" Color="#ECEFF2"/>
+  <SolidColorBrush x:Key="Line" Color="#AAB3BC"/>
+  <Style TargetType="Button"><Setter Property="Background" Value="#E3E6E9"/><Setter Property="Foreground" Value="#17202B"/><Setter Property="BorderBrush" Value="#9AA4AE"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="10,6"/><Setter Property="Margin" Value="2"/><Setter Property="Cursor" Value="Hand"/></Style>
+  <Style TargetType="TextBox"><Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="#17202B"/><Setter Property="BorderBrush" Value="#AAB3BC"/><Setter Property="Padding" Value="7,5"/><Setter Property="Margin" Value="0,3,0,8"/></Style>
   <Style TargetType="ComboBox"><Setter Property="Background" Value="#E1E7F0"/><Setter Property="Foreground" Value="#121722"/><Setter Property="Padding" Value="7"/><Setter Property="Margin" Value="0,3,0,9"/></Style>
-  <Style TargetType="ListBox"><Setter Property="Background" Value="#242D3C"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="6"/></Style>
+  <Style TargetType="ListBox"><Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="#17202B"/><Setter Property="BorderBrush" Value="#AAB3BC"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="4"/></Style>
   <Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
 </Window.Resources>
 <Grid>

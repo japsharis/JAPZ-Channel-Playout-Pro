@@ -1,7 +1,7 @@
-name: V5 Windows installer
+name: V6 Windows installer
 on:
   push:
-    branches: [v5-development]
+    branches: [v6-development]
   workflow_dispatch:
 permissions:
   contents: write
@@ -59,13 +59,13 @@ jobs:
         run: |
           & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' installer/JAPZ.iss
           if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
-          $setup = Get-Item installer/output/JAPZ-V5-Offline-Setup.exe
+          $setup = Get-Item installer/output/JAPZ-V6-Offline-Setup.exe
           if ($setup.Length -lt 1000000) { throw "Installer incomplete" }
           Get-FileHash $setup.FullName -Algorithm SHA256 | Format-List | Out-File installer/output/SHA256.txt
       - name: Smoke-test offline installation and startup
         run: |
-          $install = Join-Path $env:RUNNER_TEMP "JAPZ-V5-smoke"
-          $setup = Resolve-Path installer/output/JAPZ-V5-Offline-Setup.exe
+          $install = Join-Path $env:RUNNER_TEMP "JAPZ-V6-smoke"
+          $setup = Resolve-Path installer/output/JAPZ-V6-Offline-Setup.exe
           $p = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$install") -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Offline installation failed: $($p.ExitCode)" }
           foreach ($file in @("JAPZ.Studio.exe","bin/ffmpeg.exe","bin/ffprobe.exe","bin/ffplay.exe")) { if (!(Test-Path (Join-Path $install $file))) { throw "Missing installed file $file" } }
@@ -76,15 +76,15 @@ jobs:
           Stop-Process -Id $app.Id
       - uses: actions/upload-artifact@v4
         with:
-          name: JAPZ-V5-Offline-Setup
+          name: JAPZ-V6-Offline-Setup
           path: |
-            installer/output/JAPZ-V5-Offline-Setup.exe
+            installer/output/JAPZ-V6-Offline-Setup.exe
             installer/output/SHA256.txt
           if-no-files-found: error
       - name: Publish verified V5 preview installer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "v5.0.0-preview.${{ github.run_number }}"
-          gh release create $tag installer/output/JAPZ-V5-Offline-Setup.exe installer/output/SHA256.txt --target "${{ github.sha }}" --title "JAPZ V5 Preview - Build ${{ github.run_number }}" --notes "Automated Windows build, media pipeline and installation smoke tests passed. Physical broadcast hardware and full interactive operation remain unverified." --prerelease
+          $tag = "v6.0.0-preview.${{ github.run_number }}"
+          gh release create $tag installer/output/JAPZ-V6-Offline-Setup.exe installer/output/SHA256.txt --target "${{ github.sha }}" --title "JAPZ V6 Preview - Build ${{ github.run_number }}" --notes "Automated Windows build, media pipeline and installation smoke tests passed. Physical broadcast hardware and full interactive operation remain unverified." --prerelease
           if ($LASTEXITCODE -ne 0) { throw "Release publication failed" }

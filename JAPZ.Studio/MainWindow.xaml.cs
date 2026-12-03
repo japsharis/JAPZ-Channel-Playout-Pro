@@ -27,6 +27,15 @@ public class ChannelProfile {
  public string Output {get;set;}="udp://127.0.0.1:5000";
  public string Logo {get;set;}="";
  public string Ticker {get;set;}="";
+ public string SpecialTicker {get;set;}="";
+ public bool ClockEnabled {get;set;}
+ public string ClockFormat {get;set;}="HH:mm:ss";
+ public string ClockGeometry {get;set;}="1040,620,30";
+ public string SponsorLogo {get;set;}="";
+ public string SponsorGeometry {get;set;}="20,620,150";
+ public double SponsorOpacity {get;set;}=1;
+ public bool VideoBorderEnabled {get;set;}
+ public string VideoBorderStyle {get;set;}="Gold";
  public string Backup {get;set;}=""; public bool Loop {get;set;}=true; public double Volume {get;set;}=1; public string LGeometry {get;set;}="320,0,960,540"; public string LogoGeometry {get;set;}="1098,22,160"; public double LogoOpacity {get;set;}=1; public string TickerStyle {get;set;}="30,90"; public string TickerColors {get;set;}="white,black@0.7"; public bool Reverse {get;set;} public bool Mute {get;set;} public string Font {get;set;}="arial.ttf"; public List<string> Library {get;set;}=new();
  public List<string> Files {get;set;}=new();
  public List<TimedEvent> Schedule {get;set;}=new();
@@ -40,7 +49,7 @@ public class TimedEvent {
  public string Display=>$"{(Date.HasValue?Date.Value.ToString("yyyy-MM-dd"):Day)} {Time} | {Type} | {Duration}s x{Repeat} | {(CommercialFiles.Count>0?$"{CommercialFiles.Count} commercial clips":Value)}";
 }
 public partial class MainWindow : Window {
- readonly string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V5");
+ readonly string directory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V6");
  readonly List<ChannelProfile> profiles=new();
  readonly Dictionary<ChannelProfile,ChannelRun> running=new();
  readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(250)};
@@ -64,10 +73,12 @@ public partial class MainWindow : Window {
  }
  public MainWindow(){
   InitializeComponent();
+  OrganizeOperatorWorkspace();
+  Title=Title.Replace("V5","V6",StringComparison.Ordinal);
   Directory.CreateDirectory(directory);
   ffmpeg=Path.Combine(AppContext.BaseDirectory,"bin","ffmpeg.exe");
   EngineStatus.Text=File.Exists(ffmpeg)?"FFmpeg bundled and ready":"FFmpeg is missing from the installer";
-  try {var file=Path.Combine(directory,"channels.json");if(!File.Exists(file)) file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V4","channels.json");if(File.Exists(file)) profiles.AddRange(JsonSerializer.Deserialize<List<ChannelProfile>>(File.ReadAllText(file))??new());} catch(Exception ex){Diagnostic.Text="Configuration error: "+ex.Message;}
+  try {var file=Path.Combine(directory,"channels.json");if(!File.Exists(file))file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V5","channels.json");if(!File.Exists(file))file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JAPZ Studio V4","channels.json");if(File.Exists(file))profiles.AddRange(JsonSerializer.Deserialize<List<ChannelProfile>>(File.ReadAllText(file))??new());} catch(Exception ex){Diagnostic.Text="Configuration error: "+ex.Message;}
   if(profiles.Count==0) profiles.Add(new ChannelProfile{Name="JAPZ TV HD"});
   foreach(var p in profiles) Channels.Items.Add(p);
   loading=false; Channels.SelectedIndex=0; EventType.SelectedIndex=0;
@@ -126,12 +137,12 @@ public partial class MainWindow : Window {
   selected=Channels.SelectedItem as ChannelProfile;
   loading=true;
   Playlist.ItemsSource=null;Events.ItemsSource=null;
-  if(selected!=null){ChannelName.Text=selected.Name;EncoderChoice.Text=selected.Encoder;OutputUrl.Text=selected.Output;LogoPath.Text=selected.Logo;TickerText.Text=selected.Ticker;BackupPath.Text=selected.Backup;LoopPlaylist.IsChecked=selected.Loop;OutputVolume.Text=selected.Volume.ToString(CultureInfo.InvariantCulture);LogoGeometry.Text=selected.LogoGeometry;LGeometry.Text=selected.LGeometry;LogoOpacity.Text=selected.LogoOpacity.ToString(CultureInfo.InvariantCulture);TickerStyle.Text=selected.TickerStyle;TickerColors.Text=selected.TickerColors;TickerReverse.IsChecked=selected.Reverse;MuteOutput.IsChecked=selected.Mute;TickerFont.Text=selected.Font;RefreshLists();UpdateLogoSample();}
+  if(selected!=null){ChannelName.Text=selected.Name;EncoderChoice.Text=selected.Encoder;OutputUrl.Text=selected.Output;LogoPath.Text=selected.Logo;TickerText.Text=selected.Ticker;SpecialTickerText.Text=selected.SpecialTicker;ClockEnabledInput.IsChecked=selected.ClockEnabled;ClockFormatInput.Text=selected.ClockFormat;ClockGeometryInput.Text=selected.ClockGeometry;SponsorPathInput.Text=selected.SponsorLogo;SponsorGeometryInput.Text=selected.SponsorGeometry;SponsorOpacityInput.Text=selected.SponsorOpacity.ToString(CultureInfo.InvariantCulture);BorderEnabledInput.IsChecked=selected.VideoBorderEnabled;BorderStyleInput.Text=selected.VideoBorderStyle;BackupPath.Text=selected.Backup;LoopPlaylist.IsChecked=selected.Loop;OutputVolume.Text=selected.Volume.ToString(CultureInfo.InvariantCulture);LogoGeometry.Text=selected.LogoGeometry;LGeometry.Text=selected.LGeometry;LogoOpacity.Text=selected.LogoOpacity.ToString(CultureInfo.InvariantCulture);TickerStyle.Text=selected.TickerStyle;TickerColors.Text=selected.TickerColors;TickerReverse.IsChecked=selected.Reverse;MuteOutput.IsChecked=selected.Mute;TickerFont.Text=selected.Font;RefreshLists();UpdateLogoSample();}
   loading=false;UpdateStatus();
  }
  void RefreshLists(){if(selected==null)return;Playlist.ItemsSource=null;var start=DateTime.Now;var rundown=new List<MediaItem>();foreach(var f in selected.Files){var item=new MediaItem(f,(IsNetworkInput(f)?TimeSpan.Zero:DurationOf(f))){Start=start};rundown.Add(item);start+=item.Duration;}Playlist.ItemsSource=rundown;Events.ItemsSource=null;Events.ItemsSource=selected.Schedule.ToList();RefreshLibrary();}
- record MediaItem(string Path,TimeSpan Duration){public string Name=>System.IO.Path.GetFileName(Path); public DateTime? Start {get;set;} public string Display=>Start.HasValue?$"{Start:HH:mm:ss}–{Start.Value+Duration:HH:mm:ss}  {Name} ({Duration:hh\\:mm\\:ss})":$"{Name}  {Duration:hh\\:mm\\:ss}"; public BitmapSource? Thumbnail {get;set;}}
- void ApplyFields(){if(selected==null||enterpriseUser?.CanConfigure!=true||!enterpriseUser.CanAccessChannel(selected.Name))return;if(enterpriseUser.Role=="Master")selected.Name=ChannelName.Text.Trim();selected.Encoder=EncoderChoice.Text;selected.Output=OutputUrl.Text.Trim();selected.Logo=LogoPath.Text.Trim();selected.Ticker=TickerText.Text;selected.Backup=BackupPath.Text;selected.Loop=LoopPlaylist.IsChecked==true;selected.Volume=Number(OutputVolume.Text,1,0,1);selected.LogoGeometry=LogoGeometry.Text;selected.LGeometry=LGeometry.Text;selected.LogoOpacity=Number(LogoOpacity.Text,1,0,1);selected.TickerStyle=TickerStyle.Text;selected.TickerColors=TickerColors.Text;selected.Reverse=TickerReverse.IsChecked==true;selected.Mute=MuteOutput.IsChecked==true;selected.Font=Path.GetFileName(TickerFont.Text);}
+ record MediaItem(string Path,TimeSpan Duration){public string Name=>System.IO.Path.GetFileName(Path); public DateTime? Start {get;set;} public DateTime? EndEstimate=>Start.HasValue?Start.Value+Duration:null; public string Display=>Start.HasValue?$"{Start:HH:mm:ss}–{Start.Value+Duration:HH:mm:ss}  {Name} ({Duration:hh\\:mm\\:ss})":$"{Name}  {Duration:hh\\:mm\\:ss}"; public BitmapSource? Thumbnail {get;set;}}
+ void ApplyFields(){if(selected==null||enterpriseUser?.CanConfigure!=true||!enterpriseUser.CanAccessChannel(selected.Name))return;if(enterpriseUser.Role=="Master")selected.Name=ChannelName.Text.Trim();selected.Encoder=EncoderChoice.Text;selected.Output=OutputUrl.Text.Trim();selected.Logo=LogoPath.Text.Trim();selected.Ticker=TickerText.Text;selected.SpecialTicker=SpecialTickerText.Text;selected.ClockEnabled=ClockEnabledInput.IsChecked==true;selected.ClockFormat=ClockFormatInput.Text;selected.ClockGeometry=ClockGeometryInput.Text;selected.SponsorLogo=SponsorPathInput.Text;selected.SponsorGeometry=SponsorGeometryInput.Text;selected.SponsorOpacity=Number(SponsorOpacityInput.Text,1,0,1);selected.VideoBorderEnabled=BorderEnabledInput.IsChecked==true;selected.VideoBorderStyle=BorderStyleInput.Text;selected.Backup=BackupPath.Text;selected.Loop=LoopPlaylist.IsChecked==true;selected.Volume=Number(OutputVolume.Text,1,0,1);selected.LogoGeometry=LogoGeometry.Text;selected.LGeometry=LGeometry.Text;selected.LogoOpacity=Number(LogoOpacity.Text,1,0,1);selected.TickerStyle=TickerStyle.Text;selected.TickerColors=TickerColors.Text;selected.Reverse=TickerReverse.IsChecked==true;selected.Mute=MuteOutput.IsChecked==true;selected.Font=Path.GetFileName(TickerFont.Text);}
  void GraphicsPresets_Click(object sender,RoutedEventArgs e){
  if(!CanConfigure()||selected==null)return;var c=selected;
  var panel=new StackPanel{Margin=new Thickness(16)};
@@ -319,6 +330,15 @@ public partial class MainWindow : Window {
    var font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),Path.GetFileName(c.Font));if(!File.Exists(font))font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
    var style=Ints(c.TickerStyle,new[]{30,90},1,500);var colors=c.TickerColors.Split(',');var fc=ColorValue(colors.ElementAtOrDefault(0),"white");var bg=ColorValue(colors.ElementAtOrDefault(1),"black@0.7");var motion=c.Reverse?$"mod(t*{G(style[1])}\\,w+tw)-tw":$"w-mod(t*{G(style[1])}\\,w+tw)";filter+=$";[{last}]drawbox=x=0:y={G(660)}:w={width}:h={G(60)}:color={bg}:t=fill,drawtext=fontfile='{EscapeFilter(font)}':textfile='{EscapeFilter(textPath)}':reload=1:expansion=none:fontcolor={fc}:fontsize={G(style[0])}:x={motion}:y={G(674)}[v3]";last="v3";
   }
+  if(!string.IsNullOrWhiteSpace(c.SpecialTicker)){
+   var specialPath=Path.Combine(directory,"special-scroll-"+Guid.NewGuid().ToString("N")+".txt");File.WriteAllText(specialPath,c.SpecialTicker);
+   var specialFont=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),Path.GetFileName(c.Font));if(!File.Exists(specialFont))specialFont=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
+   var style=Ints(c.TickerStyle,new[]{30,90},1,500);var colors=c.TickerColors.Split(',');var fc=ColorValue(colors.ElementAtOrDefault(0),"white");var bg=ColorValue(colors.ElementAtOrDefault(1),"black@0.7");var motion=c.Reverse?$"mod(t*{G(style[1])}\\,w+tw)-tw":$"w-mod(t*{G(style[1])}\\,w+tw)";
+   filter+=$";[{last}]drawbox=x=0:y={G(40)}:w={width}:h={G(55)}:color={bg}:t=fill,drawtext=fontfile='{EscapeFilter(specialFont)}':textfile='{EscapeFilter(specialPath)}':reload=1:expansion=none:fontcolor={fc}:fontsize={G(style[0])}:x={motion}:y={G(50)}[special]";last="special";
+  }
+  if(c.ClockEnabled){var p=Ints(c.ClockGeometry,new[]{1040,620,30},0,1280);var format=c.ClockFormat=="hh:mm:ss tt"?"%I:%M:%S %p":c.ClockFormat=="HH:mm"?"%H:%M": "%H:%M:%S";var clock=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");filter+=$";[{last}]drawtext=fontfile='{EscapeFilter(clock)}':text='%{{localtime\\:{format}}}':expansion=normal:fontcolor=white:fontsize={G(Math.Clamp(p[2],12,96))}:box=1:boxcolor=black@0.55:boxborderw=8:x={G(p[0])}:y={G(p[1])}[clock]";last="clock";}
+  if(File.Exists(c.SponsorLogo)){a.AddRange(new[]{"-loop","1","-i",c.SponsorLogo});var p=Ints(c.SponsorGeometry,new[]{20,620,150},0,1280);filter+=$";[{input}:v]scale={E(p[2])}:-1,format=rgba,colorchannelmixer=aa={c.SponsorOpacity.ToString(CultureInfo.InvariantCulture)}[sponsor];[{last}][sponsor]overlay={G(p[0])}:{G(p[1])}:shortest=1[sponsorout]";last="sponsorout";input++;}
+  if(c.VideoBorderEnabled){var color=c.VideoBorderStyle switch{"News Red"=>"0xC92A43","Sports Blue"=>"0x1976D2","White"=>"white",_=>"0xD4AF37"};filter+=$";[{last}]drawbox=x=0:y=0:w={width}:h={height}:color={color}:t={G(8)}[border]";last="border";}
   r.LiveLowerPath="";
   if(!string.IsNullOrWhiteSpace(c.LowerThird)){
  var lowerPath=Path.Combine(directory,"lower-"+Guid.NewGuid().ToString("N")+".txt");File.WriteAllText(lowerPath,c.LowerThird);
