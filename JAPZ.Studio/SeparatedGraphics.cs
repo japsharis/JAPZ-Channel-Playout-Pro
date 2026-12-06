@@ -21,6 +21,7 @@ public partial class MainWindow {
  static void ShowImage(Image img,string file){try{var b=new BitmapImage();b.BeginInit();b.CacheOption=BitmapCacheOption.OnLoad;b.UriSource=new Uri(file,UriKind.Absolute);b.EndInit();img.Source=b;}catch{img.Source=null;}}
  void ApplyGraphicChanges(object sender,RoutedEventArgs e){
  if(selected==null)return;
+ if(running.TryGetValue(selected,out var live))live.GraphicsEpoch=DateTime.UtcNow;
  if(running.TryGetValue(selected,out var run)&&run.BatchTimeline.Count>0){ApplyFields();SaveData();MessageBox.Show("Saved. Changes will appear at the next encoder launch; the continuous batch is not interrupted.");return;}
  Save_Click(sender,e);
  }
@@ -73,8 +74,14 @@ public partial class MainWindow {
  var w=new Window{Owner=this,Title="JAPZ | Watermark",Width=730,Height=680,Content=new ScrollViewer{Content=panel},WindowStartupLocation=WindowStartupLocation.CenterOwner};
  panel.Children.Add(GraphicsButton("Save watermark",()=>{if(!CanConfigure())return;var mode=type.SelectedItem as string??"Off";if(mode=="Image"&&!File.Exists(value.Text)){MessageBox.Show("Select an existing image.");return;}c.WatermarkMode=mode;c.WatermarkValue=value.Text;c.WatermarkGeometry=geometry.Text;c.WatermarkOpacity=opacity.Value;ApplyGraphicChanges(sender,e);w.Close();}));Draw();w.ShowDialog();
  }
- void WarningSmoke_Click(object sender,RoutedEventArgs e)=>ToggleWarning(true,sender,e);
- void WarningDrink_Click(object sender,RoutedEventArgs e)=>ToggleWarning(false,sender,e);
+ void WarningSmoke_Click(object sender,RoutedEventArgs e)=>ToggleWarningDirect(true,sender,e);
+ void WarningDrink_Click(object sender,RoutedEventArgs e)=>ToggleWarningDirect(false,sender,e);
+ void ToggleWarningDirect(bool smoke,object sender,RoutedEventArgs e){
+  if(selected==null||!CanConfigure())return;var c=selected;
+  if(!File.Exists(smoke?c.SmokeWarningFile:c.DrinkWarningFile)){ToggleWarning(smoke,sender,e);return;}
+  if(smoke)c.SmokeWarning=!c.SmokeWarning;else c.DrinkWarning=!c.DrinkWarning;
+  ApplyGraphicChanges(sender,e);
+ }
  void ToggleWarning(bool smoke,object sender,RoutedEventArgs e){
  if(selected==null||!CanConfigure())return;var c=selected;
  var panel=new StackPanel{Margin=new Thickness(15)};var current=smoke?c.SmokeWarningFile:c.DrinkWarningFile;
