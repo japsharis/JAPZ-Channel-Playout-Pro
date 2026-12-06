@@ -52,14 +52,14 @@ public partial class MainWindow {
   Section("SYSTEM & MONITORING",("Monitoring settings",(_,_)=>OpenSettings(3)),("Channel monitoring",EnterpriseMonitor_Click),("User management",ManageAccounts_Click),("Backup configuration",BackupConfig_Click),("Restore configuration",RestoreConfig_Click),("Activity log",Logs_Click));
   settingsList.Children.Add(Cmd("BACK TO PLAYOUT",(_,_)=>bottom.SelectedItem=instant));
   var right=new DockPanel{LastChildFill=true};var logo=Label("JAPZ / BROADCASTING SOFTWARE",20);logo.Foreground=Brushes.Gold;DockPanel.SetDock(logo,Dock.Top);right.Children.Add(logo);
-  var footer=new WrapPanel();DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);footer.Children.Add(Cmd("⚙ SETTINGS",(_,_)=>ShowDashboardSettings()));footer.Children.Add(Cmd("LIVE",TakeLiveInput_Click));footer.Children.Add(Cmd("SCHEDULER",EnterpriseScheduler_Click));footer.Children.Add(Cmd("MULTI-CHANNEL",EnterpriseMonitor_Click));
+  var footer=new WrapPanel();DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);footer.Children.Add(Cmd("⚙ SETTINGS",(_,_)=>ShowDashboardSettings()));footer.Children.Add(Cmd("LIVE",TakeLiveInput_Click));footer.Children.Add(Cmd("SCHEDULER",EnterpriseScheduler_Click));footer.Children.Add(Cmd("DEFAULT PLAYLIST",DefaultPlaylist_Click));footer.Children.Add(Cmd("MULTI-CHANNEL",EnterpriseMonitor_Click));
   var gfx=new System.Windows.Controls.Primitives.UniformGrid{Columns=4};right.Children.Add(gfx);
   void Graphic(string title,RoutedEventHandler action)=>gfx.Children.Add(Cmd(title,action));
   void NotReady(string title){var b=Cmd(title,(_,_)=>{});b.IsEnabled=false;b.ToolTip="Not implemented as an independent broadcast layer";ToolTipService.SetShowOnDisabled(b,true);gfx.Children.Add(b);}
-  Graphic("Channel Logo",EnterpriseGraphics_Click);Graphic("Sponsor Logo",(_,_)=>OpenSettings(1));NotReady("Co Sponsor Logo");NotReady("Sponsor Video");
-  Graphic("Bottom Scrolling",(_,_)=>OpenSettings(0));NotReady("Top Scrolling");Graphic("Spl 1 Scroll",(_,_)=>OpenSettings(0));NotReady("Spl 2 Scroll");
-  NotReady("Watermark");Graphic("Digital Clock",(_,_)=>OpenSettings(1));NotReady("Score Board");Graphic("Track Title / Lower Third",ConfigureLowerThird_Click);
-  Graphic("Video Border",(_,_)=>OpenSettings(1));NotReady("Browser");NotReady("Don't Smoke");NotReady("Up Coming");
+  Graphic("Channel Logo",EnterpriseGraphics_Click);Graphic("Sponsor Logo",SponsorManager_Click);Graphic("Watermark",WatermarkManager_Click);
+  Graphic("Bottom Scrolling",(_,_)=>bottom.SelectedItem=flash);Graphic("L Shape Ads",(_,_)=>bottom.SelectedItem=lshape);Graphic("Digital Clock",(_,_)=>OpenSettings(1));
+  Graphic("Track Title",ConfigureLowerThird_Click);Graphic("Video Border",(_,_)=>OpenSettings(1));Graphic("Don't Smoke",WarningSmoke_Click);Graphic("Don't Drink",WarningDrink_Click);
+  Graphic("Default Playlist",DefaultPlaylist_Click);NotReady("Score Board");
   Put(upper,Frame(right),0,2);
   var work=new Grid();work.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(30,GridUnitType.Star)});work.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(70,GridUnitType.Star)});instant.Content=work;
   var media=new DockPanel{LastChildFill=true};var libraryHeader=new StackPanel();DockPanel.SetDock(libraryHeader,Dock.Top);media.Children.Add(libraryHeader);libraryHeader.Children.Add(Label("MEDIA FILES",14));var imports=new WrapPanel();imports.Children.Add(Cmd("IMPORT FILES",Import_Click));imports.Children.Add(Cmd("IMPORT FOLDER",Folder_Click));imports.Children.Add(Cmd("ADD TRACK",AddLibrary_Click));libraryHeader.Children.Add(imports);Move(libraryHeader,LibrarySearch);Detach(Library);Library.Height=double.NaN;Library.Background=surface;Library.Foreground=Brushes.White;media.Children.Add(Library);Put(work,Frame(media),0,0);
