@@ -77,6 +77,7 @@ public partial class MainWindow : Window {
   public DateTime? AutomaticBackupSince;
   public volatile bool BlackSignal,FrozenSignal,SilentSignal;
   public Process? Process;
+  public DateTime GraphicsEpoch=DateTime.UtcNow;
   public int Index; public int DefaultIndex; public FolderProgramme? FolderSlot; public int FolderIndex;
   public string Clip="";
   public DateTime Started;
@@ -372,7 +373,7 @@ public partial class MainWindow : Window {
     return Math.Max(1,(int)Math.Ceiling((1280+measured.WidthIncludingTrailingWhitespace)/speed));
    }
    var lengths=scrolls.Select(ScrollSeconds).ToArray();var scrollCycle=lengths.Sum();var scrollStart=0;
-   var scrollPhase=scrollCycle>0?(long)(DateTime.UtcNow-DateTime.UnixEpoch).TotalSeconds%scrollCycle:0;
+   var scrollPhase=scrollCycle>0?(long)(DateTime.UtcNow-r.GraphicsEpoch).TotalSeconds%scrollCycle:0;
    var scrollFont=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
    for(int j=0;j<scrolls.Length;j++){
     var item=scrolls[j];var end=scrollStart+lengths[j];var window=$"gte(mod(t+{scrollPhase},{scrollCycle}),{scrollStart})*lt(mod(t+{scrollPhase},{scrollCycle}),{end})";
@@ -391,7 +392,7 @@ public partial class MainWindow : Window {
   // Rotate enabled sponsor assets in sequence using the wall-clock phase at encoder start.
   var sponsors=c.Sponsors.Where(x=>x.Enabled&&File.Exists(x.File)).Take(24).ToArray();
   var cycle=sponsors.Sum(x=>Math.Clamp(x.Seconds,1,3600));var sponsorStart=0;
-  var phase=cycle>0?(long)(DateTime.UtcNow-DateTime.UnixEpoch).TotalSeconds%cycle:0;
+  var phase=cycle>0?(long)(DateTime.UtcNow-r.GraphicsEpoch).TotalSeconds%cycle:0;
   for(int si=0;si<sponsors.Length;si++){
    var item=sponsors[si];var end=sponsorStart+Math.Clamp(item.Seconds,1,3600);
    var p=Ints(c.SponsorGeometry,new[]{20,620,150},0,1280);var layer="spimg"+si;var output="spout"+si;
