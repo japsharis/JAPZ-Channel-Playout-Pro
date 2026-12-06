@@ -55,5 +55,6 @@ public partial class MainWindow {
   var end=new FrameworkElementFactory(typeof(TextBlock));end.SetBinding(TextBlock.TextProperty,new Binding("EndEstimate"){StringFormat="End estimate: {0:HH:mm:ss}"});end.SetValue(TextBlock.ForegroundProperty,Brushes.LightGray);row.AppendChild(end);
   var duration=new FrameworkElementFactory(typeof(TextBlock));duration.SetBinding(TextBlock.TextProperty,new Binding("Duration"){StringFormat="Duration: {0:hh\\:mm\\:ss}"});duration.SetValue(TextBlock.ForegroundProperty,Brushes.LightGray);row.AppendChild(duration);
   Playlist.ItemTemplate=new DataTemplate{VisualTree=row};
+  BuildReferenceDashboard(menu);
  }
 }
