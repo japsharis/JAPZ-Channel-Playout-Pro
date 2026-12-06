@@ -33,14 +33,22 @@ public partial class MainWindow {
   var transport=new StackPanel();var mode=new WrapPanel();var previewToggle=new CheckBox{Content="Preview",Foreground=Brushes.White,Margin=new Thickness(4),VerticalAlignment=VerticalAlignment.Center};mode.Children.Add(previewToggle);previewToggle.Checked+=(_,_)=>{Preview.Visibility=Visibility.Visible;ProgramFrame.Visibility=Visibility.Collapsed;};previewToggle.Unchecked+=(_,_)=>{Preview.Visibility=Visibility.Collapsed;ProgramFrame.Visibility=Visibility.Visible;};mode.Children.Add(Cmd("PREVIEW",(o,e)=>{previewToggle.IsChecked=true;Preview_Click(o,e);}));mode.Children.Add(Cmd("FULL SCREEN",ProgramFull_Click));Move(mode,LoopPlaylist);transport.Children.Add(mode);Move(transport,PreviewSeek);
   var controls=new WrapPanel();controls.Children.Add(Cmd("PLAY / ON AIR",Start_Click));controls.Children.Add(Cmd("STOP",Stop_Click));controls.Children.Add(Cmd("NEXT",Next_Click));controls.Children.Add(Cmd("PREVIEW PAUSE",Pause_Click));controls.Children.Add(Cmd("PREVIEW RESUME",Resume_Click));controls.Children.Add(Cmd("PREVIEW STOP",PreviewStop_Click));controls.Children.Add(Cmd("EMERGENCY",Emergency_Click));transport.Children.Add(controls);Put(player,transport,1,0);Put(upper,Frame(player),0,1);
   var bottom=new TabControl{Background=surface,Margin=new Thickness(2)};Put(root,bottom,2,0);
-  var instant=new TabItem{Header="Instant Play List"};var current=new TabItem{Header="Current Play List"};var flash=new TabItem{Header="Flash News"};var lshape=new TabItem{Header="L Shape Ads"};var config=new TabItem{Header="Settings / Output"};bottom.Items.Add(instant);bottom.Items.Add(current);bottom.Items.Add(flash);bottom.Items.Add(lshape);bottom.Items.Add(config);
+  var instant=new TabItem{Header="Instant Play List"};var current=new TabItem{Header="Current Play List"};var flash=new TabItem{Header="Flash News"};var lshape=new TabItem{Header="L Shape Ads"};var config=new TabItem{Header="Settings / Output"};bottom.Items.Add(instant);bottom.Items.Add(current);bottom.Items.Add(flash);bottom.Items.Add(lshape);
   Detach(settings);config.Content=settings;
-  void OpenSettings(int tab){bottom.SelectedItem=config;settings.SelectedIndex=tab;}
+  Window? settingsWindow=null;
+  void OpenSettings(int tab){
+   settings.SelectedIndex=tab;
+   if(settingsWindow!=null)return;
+   config.Content=null;
+   var w=new Window{Owner=this,Title="JAPZ | Settings",Width=840,Height=720,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=settings};
+   settingsWindow=w;
+   try{w.ShowDialog();}finally{w.Content=null;settingsWindow=null;config.Content=settings;}
+  }
   var overview=new TabItem{Header="All Settings"};
   var settingsList=new StackPanel{Margin=new Thickness(12),Background=dark};
   overview.Content=new ScrollViewer{Content=settingsList,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
   settings.Items.Add(overview);
-  void ShowDashboardSettings(){bottom.SelectedItem=config;settings.SelectedItem=overview;}
+  void ShowDashboardSettings(){OpenSettings(settings.Items.IndexOf(overview));}
   var settingsButton=Cmd("⚙ SETTINGS",(_,_)=>ShowDashboardSettings());settingsButton.Background=new SolidColorBrush(Color.FromRgb(138,102,35));ch.Children.Add(settingsButton);
   void Section(string title,params (string Name,RoutedEventHandler Action)[] entries){
     settingsList.Children.Add(Label(title,15));var buttons=new WrapPanel();settingsList.Children.Add(buttons);
@@ -48,16 +56,16 @@ public partial class MainWindow {
   }
   Section("OUTPUT & DISPLAY",("Select output type",SelectDashboardOutput),("HDMI display",(_,_)=>{if(EnsureStoppedForOutput())SelectHdmiDisplay_Click(this,new RoutedEventArgs());}),("Resolution: HD / FHD / 4K",ConfigureResolution_Click),("Encoder / bitrate / FPS",ConfigureEncoding_Click),("Full channel settings",(_,_)=>OpenSettings(0)),("Test encoder",TestEncoder_Click),("DeckLink / SDI diagnostics",DeckLinkCompatibility_Click));
   Section("GRAPHICS & AUDIO",("Audio / volume / mute",(_,_)=>OpenSettings(0)),("Graphics configuration",(_,_)=>OpenSettings(1)),("Graphics studio",EnterpriseGraphics_Click),("L-shape editor",VisualLShape_Click),("Lower third",ConfigureLowerThird_Click));
-  Section("SCHEDULING & RECOVERY",("Scheduler settings",(_,_)=>OpenSettings(2)),("Programme scheduler",EnterpriseScheduler_Click),("Failover configuration",ConfigureFailoverDelay_Click),("Primary retry",ConfigurePrimaryRetry_Click),("Continuous playlist",ToggleContinuousPlaylist_Click),("Media normalization",NormalizeMedia_Click));
+  Section("SCHEDULING & RECOVERY",("Scheduler settings",(_,_)=>OpenSettings(2)),("Programme scheduler",EnterpriseScheduler_Click),("Folder schedule",FolderScheduler_Click),("Failover configuration",ConfigureFailoverDelay_Click),("Primary retry",ConfigurePrimaryRetry_Click),("Continuous playlist",ToggleContinuousPlaylist_Click),("Media normalization",NormalizeMedia_Click));
   Section("SYSTEM & MONITORING",("Monitoring settings",(_,_)=>OpenSettings(3)),("Channel monitoring",EnterpriseMonitor_Click),("User management",ManageAccounts_Click),("Backup configuration",BackupConfig_Click),("Restore configuration",RestoreConfig_Click),("Activity log",Logs_Click));
-  settingsList.Children.Add(Cmd("BACK TO PLAYOUT",(_,_)=>bottom.SelectedItem=instant));
+  settingsList.Children.Add(Cmd("CLOSE SETTINGS",(_,_)=>settingsWindow?.Close()));
   var right=new DockPanel{LastChildFill=true};var logo=Label("JAPZ / BROADCASTING SOFTWARE",20);logo.Foreground=Brushes.Gold;DockPanel.SetDock(logo,Dock.Top);right.Children.Add(logo);
-  var footer=new WrapPanel();DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);footer.Children.Add(Cmd("⚙ SETTINGS",(_,_)=>ShowDashboardSettings()));footer.Children.Add(Cmd("LIVE",TakeLiveInput_Click));footer.Children.Add(Cmd("SCHEDULER",EnterpriseScheduler_Click));footer.Children.Add(Cmd("DEFAULT PLAYLIST",DefaultPlaylist_Click));footer.Children.Add(Cmd("MULTI-CHANNEL",EnterpriseMonitor_Click));
+  var footer=new WrapPanel();DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);footer.Children.Add(Cmd("⚙ SETTINGS",(_,_)=>ShowDashboardSettings()));footer.Children.Add(Cmd("LIVE",TakeLiveInput_Click));footer.Children.Add(Cmd("SCHEDULER",FolderScheduler_Click));footer.Children.Add(Cmd("DEFAULT PLAYLIST",DefaultPlaylist_Click));footer.Children.Add(Cmd("MULTI-CHANNEL",EnterpriseMonitor_Click));
   var gfx=new System.Windows.Controls.Primitives.UniformGrid{Columns=4};right.Children.Add(gfx);
   void Graphic(string title,RoutedEventHandler action)=>gfx.Children.Add(Cmd(title,action));
   void NotReady(string title){var b=Cmd(title,(_,_)=>{});b.IsEnabled=false;b.ToolTip="Not implemented as an independent broadcast layer";ToolTipService.SetShowOnDisabled(b,true);gfx.Children.Add(b);}
   Graphic("Channel Logo",EnterpriseGraphics_Click);Graphic("Sponsor Logo",SponsorManager_Click);Graphic("Watermark",WatermarkManager_Click);
-  Graphic("Bottom Scrolling",(_,_)=>bottom.SelectedItem=flash);Graphic("L Shape Ads",(_,_)=>bottom.SelectedItem=lshape);Graphic("Digital Clock",(_,_)=>OpenSettings(1));
+  Graphic("Bottom Scrolling",ScrollingAds_Click);Graphic("L Shape Ads",LShapeManager_Click);Graphic("Digital Clock",(_,_)=>OpenSettings(1));
   Graphic("Track Title",ConfigureLowerThird_Click);Graphic("Video Border",(_,_)=>OpenSettings(1));Graphic("Don't Smoke",WarningSmoke_Click);Graphic("Don't Drink",WarningDrink_Click);
   Graphic("Default Playlist",DefaultPlaylist_Click);NotReady("Score Board");
   Put(upper,Frame(right),0,2);
@@ -72,8 +80,8 @@ public partial class MainWindow {
   Cell("Name","{0}",205);Cell("","",60,"Track");Cell("Duration",@"{0:hh\:mm\:ss}",85);Cell("Start","{0:HH:mm:ss}",90);Cell("EndEstimate","{0:HH:mm:ss}",90);Cell("Path","{0}",250);template.AppendChild(cols);Playlist.ItemTemplate=new DataTemplate{VisualTree=template};Put(work,Frame(queue),0,1);
   // Both playlist tabs display the same selected channel, not separate queues.
   current.Content=new StackPanel{Children={Label("Current channel playlist is shared with Instant Play List."),Cmd("OPEN CURRENT QUEUE",(_,_)=>bottom.SelectedItem=instant),Cmd("PROGRAMME OUTCOMES",ProgrammeOutcomes_Click)}};
-  flash.Content=new StackPanel{Children={Label("FLASH NEWS / SCROLLING TEXT"),Cmd("EDIT SCROLLING TEXT",(_,_)=>OpenSettings(0)),Cmd("UPDATE LIVE TICKER",LiveTicker_Click),Cmd("LIVE LOWER THIRD",LiveLowerThird_Click)}};
-  lshape.Content=new StackPanel{Children={Label("L SHAPE ADS"),Cmd("VISUAL L-SHAPE EDITOR",VisualLShape_Click),Cmd("SCHEDULE AD",(_,_)=>OpenSettings(2))}};
+  flash.Content=new StackPanel{Children={Label("FLASH NEWS / SCROLLING TEXT"),Cmd("SCROLLING ADS MANAGER",ScrollingAds_Click),Cmd("UPDATE LIVE TICKER",LiveTicker_Click),Cmd("LIVE LOWER THIRD",LiveLowerThird_Click)}};
+  lshape.Content=new StackPanel{Children={Label("L SHAPE ADS"),Cmd("VISUAL L-SHAPE EDITOR",VisualLShape_Click),Cmd("SCHEDULE ADS",LShapeManager_Click)}};
   Content=root;
  }
  bool EnsureStoppedForOutput(){
