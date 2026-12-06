@@ -1,5 +1,5 @@
 #define MyAppName "JAPZ Channel Playout Pro V6"
-#define MyAppVersion "5.0.0-preview"
+#define MyAppVersion "6.0.0-preview"
 [Setup]
 AppId={{F6325A73-CA2F-44F6-BE18-2F3F44D86B13}
 AppName={#MyAppName}
