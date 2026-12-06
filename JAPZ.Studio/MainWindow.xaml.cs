@@ -14,6 +14,17 @@ using Microsoft.Win32;
 namespace JAPZ.Studio;
 
 public class ChannelProfile {
+ public List<SponsorEntry> Sponsors {get;set;}=new();
+ public string WatermarkMode {get;set;}="Off";
+ public string WatermarkValue {get;set;}="";
+ public string WatermarkGeometry {get;set;}="480,300,180";
+ public double WatermarkOpacity {get;set;}=0.3;
+ public bool SmokeWarning {get;set;}
+ public bool DrinkWarning {get;set;}
+ public string SmokeWarningFile {get;set;}="";
+ public string DrinkWarningFile {get;set;}="";
+ public List<string> DefaultFiles {get;set;}=new();
+ public bool DefaultPlaylistEnabled {get;set;}
  public bool ContinuousPlaylist {get;set;}
  public int OutputHeight {get;set;}=720;
  public string LowerThird {get;set;}=""; public string LowerThirdStyle {get;set;}="Classic"; public int LowerThirdSeconds {get;set;}=10; public bool LowerThirdAnimated {get;set;}=true;
@@ -64,7 +75,7 @@ public partial class MainWindow : Window {
   public DateTime? AutomaticBackupSince;
   public volatile bool BlackSignal,FrozenSignal,SilentSignal;
   public Process? Process;
-  public int Index;
+  public int Index; public int DefaultIndex;
   public string Clip="";
   public DateTime Started;
   public string LastError="";
@@ -233,7 +244,7 @@ public partial class MainWindow : Window {
   if(selected==null||running.ContainsKey(selected))return;
   ApplyFields();SaveData();
   if(!File.Exists(ffmpeg)){Diagnostic.Text="FFmpeg missing: "+ffmpeg;return;}
-  if(selected.Files.Count==0){Diagnostic.Text="Import a video first";return;}
+  if(selected.Files.Count==0&&(!selected.DefaultPlaylistEnabled||!selected.DefaultFiles.Any(File.Exists))){Diagnostic.Text="Import a video first";return;}
   var r=new ChannelRun();try{Launch(selected,r);running[selected]=r;SaveEnterpriseActiveChannels();UpdateStatus();}catch(Exception ex){EndRun(r);Diagnostic.Text="Cannot start: "+ex.Message;}
  }
  void Stop_Click(object sender,RoutedEventArgs e){if(!CanOperateChannel())return;if(selected!=null&&running.Remove(selected,out var r)){RecordCommercialEnd(selected,r,"Operator stopped");EndRun(r);Log(selected.Name+" STOP");SaveEnterpriseActiveChannels();ProgramFrame.Source=null;UpdateStatus();}}
@@ -273,7 +284,7 @@ public partial class MainWindow : Window {
      RecordCommercialEnd(c,r,r.Skip?"Interrupted":r.Process==null?"Unknown":r.Process.ExitCode==0?"Encoder completed":"Encoder failed");
      if(r.ActiveEvent!=null&&(r.ActiveEvent.Type is "L-shape image" or "L-shape video" or "Scrolling text")&&!string.IsNullOrEmpty(r.ResumeClip)){r.ResumeOffset+=r.Duration;if(DurationOf(r.ResumeClip)>TimeSpan.Zero&&r.ResumeOffset>=DurationOf(r.ResumeClip))r.ResumeClip="";}
  if(!r.Skip&&r.Process!=null&&r.Process.ExitCode!=0){Log(c.Name+" encoder error "+r.Process.ExitCode);if(!r.BackupUsed&&File.Exists(c.Backup)&&!string.Equals(r.Clip,c.Backup,StringComparison.OrdinalIgnoreCase)){r.Emergency=true;r.BackupUsed=true;r.AutomaticBackupSince=DateTime.UtcNow;r.PendingEvent=null;r.RepeatEvent=null;r.ActiveEvent=null;r.ResumeClip="";r.Reapply=false;}else throw new Exception("Encoder failed; check logs");}else r.BackupUsed=false;
- if(!c.Loop&&r.Index>=c.Files.Count&&!r.Emergency&&r.RepeatEvent==null&&r.PendingEvent==null&&string.IsNullOrEmpty(r.ResumeClip)){EndRun(r);running.Remove(c);SaveEnterpriseActiveChannels();continue;}
+ if(!c.Loop&&r.Index>=c.Files.Count&&(!c.DefaultPlaylistEnabled||!c.DefaultFiles.Any(File.Exists))&&!r.Emergency&&r.RepeatEvent==null&&r.PendingEvent==null&&string.IsNullOrEmpty(r.ResumeClip)){EndRun(r);running.Remove(c);SaveEnterpriseActiveChannels();continue;}
  r.Process?.Dispose();StopDecoder(r);
      r.Skip=false; Launch(c,r);
     }
@@ -310,19 +321,25 @@ public partial class MainWindow : Window {
   else{ProgramFrame.Source=null;LeftMeter.Value=-60;RightMeter.Value=-60;if(fullImage!=null)fullImage.Source=null;NowPlaying.Text="OFF AIR";Elapsed.Text="00:00:00";}
  }
  static string EscapeFilter(string s)=>s.Replace("\\","/").Replace(":","\\:").Replace("'","\\'");
+ string NextProgramme(ChannelProfile c,ChannelRun r){
+  if(r.Index<c.Files.Count)return c.Files[r.Index++];
+  if(c.DefaultPlaylistEnabled){var fallback=c.DefaultFiles.Where(File.Exists).ToList();if(fallback.Count>0)return fallback[(r.DefaultIndex++ & int.MaxValue)%fallback.Count];}
+  if(c.Files.Count>0){r.Index=c.Loop?0:r.Index;return c.Files[r.Index++%c.Files.Count];}
+  throw new InvalidOperationException("No playable programme or default playlist.");
+ }
  void Launch(ChannelProfile c,ChannelRun r){
   var now=DateTime.Now;
   var due=r.Reapply||r.Emergency?null:r.PendingEvent??r.RepeatEvent??(string.IsNullOrEmpty(r.ResumeClip)?c.Schedule.FirstOrDefault(ev=>IsDue(ev,now)&&r.PlayedEvents.Add(EventKey(ev,now))):null);r.PendingEvent=null;r.ActiveEvent=due;
   if(due!=null){if(r.RepeatEvent==null){r.Repeats=Math.Max(1,due.Repeat);r.RepeatEvent=due;}if(--r.Repeats<=0)r.RepeatEvent=null;}
- var offset=TimeSpan.Zero; string clip;if(r.Emergency){clip=c.Backup;r.Emergency=false;r.ResumeClip="";r.Reapply=false;}else if(due!=null&&due.Type is "Montage" or "Video advertisement"){clip=due.CommercialFiles.Count>0?due.CommercialFiles[(Math.Max(1,due.Repeat)-1-r.Repeats)%due.CommercialFiles.Count]:due.Value;}else if(due!=null){if(!string.IsNullOrEmpty(r.ResumeClip)){clip=r.ResumeClip;offset=r.ResumeOffset;}else{clip=c.Files[r.Index++%c.Files.Count];r.ResumeClip=clip;r.ResumeOffset=TimeSpan.Zero;}}else if(!string.IsNullOrEmpty(r.ResumeClip)){clip=r.ResumeClip;offset=r.ResumeOffset;r.ResumeClip="";r.Reapply=false;if(DurationOf(clip)>TimeSpan.Zero&&offset>=DurationOf(clip)){offset=TimeSpan.Zero;clip=c.Files[r.Index++%c.Files.Count];}}else {clip=c.Files[r.Index++%c.Files.Count];}r.ClipOffset=offset;
+ var offset=TimeSpan.Zero; string clip;if(r.Emergency){clip=c.Backup;r.Emergency=false;r.ResumeClip="";r.Reapply=false;}else if(due!=null&&due.Type is "Montage" or "Video advertisement"){clip=due.CommercialFiles.Count>0?due.CommercialFiles[(Math.Max(1,due.Repeat)-1-r.Repeats)%due.CommercialFiles.Count]:due.Value;}else if(due!=null){if(!string.IsNullOrEmpty(r.ResumeClip)){clip=r.ResumeClip;offset=r.ResumeOffset;}else{clip=NextProgramme(c,r);r.ResumeClip=clip;r.ResumeOffset=TimeSpan.Zero;}}else if(!string.IsNullOrEmpty(r.ResumeClip)){clip=r.ResumeClip;offset=r.ResumeOffset;r.ResumeClip="";r.Reapply=false;if(DurationOf(clip)>TimeSpan.Zero&&offset>=DurationOf(clip)){offset=TimeSpan.Zero;clip=NextProgramme(c,r);}}else {clip=NextProgramme(c,r);}r.ClipOffset=offset;
   if(!IsNetworkInput(clip)&&!File.Exists(clip)&&File.Exists(c.Backup))clip=c.Backup;
   if(!IsNetworkInput(clip)&&!File.Exists(clip))throw new FileNotFoundException("Media missing",clip);
-  var continuousBackup=r.AutomaticBackupSince.HasValue&&string.Equals(clip,c.Backup,StringComparison.OrdinalIgnoreCase)&&File.Exists(clip)&&!IsNetworkInput(clip);r.BatchTimeline.Clear();r.EncodedMicroseconds=-1;r.BatchReportedIndex=-1;var batch=c.ContinuousPlaylist&&due==null&&!continuousBackup&&!r.BackupUsed&&r.AutomaticBackupSince==null&&offset==TimeSpan.Zero&&c.Schedule.Count==0&&c.Files.Count>1&&c.Files.All(f=>File.Exists(f)&&Path.GetExtension(f).Equals(".mp4",StringComparison.OrdinalIgnoreCase)&&Path.GetDirectoryName(f)==Path.Combine(directory,"NormalizedMedia")&&!f.Contains("'")&&!f.Contains("\r")&&!f.Contains("\n"))&&clip==c.Files[0]&&clip!=c.Backup;
+  var continuousBackup=r.AutomaticBackupSince.HasValue&&string.Equals(clip,c.Backup,StringComparison.OrdinalIgnoreCase)&&File.Exists(clip)&&!IsNetworkInput(clip);r.BatchTimeline.Clear();r.EncodedMicroseconds=-1;r.BatchReportedIndex=-1;var batch=c.ContinuousPlaylist&&!c.DefaultPlaylistEnabled&&due==null&&!continuousBackup&&!r.BackupUsed&&r.AutomaticBackupSince==null&&offset==TimeSpan.Zero&&c.Schedule.Count==0&&c.Files.Count>1&&c.Files.All(f=>File.Exists(f)&&Path.GetExtension(f).Equals(".mp4",StringComparison.OrdinalIgnoreCase)&&Path.GetDirectoryName(f)==Path.Combine(directory,"NormalizedMedia")&&!f.Contains("'")&&!f.Contains("\r")&&!f.Contains("\n"))&&clip==c.Files[0]&&clip!=c.Backup;
  var a=new List<string>{"-hide_banner","-nostdin","-loglevel","info","-filter_complex_threads","1","-progress","pipe:2","-stats_period","0.5","-nostats"};if(!IsNetworkInput(clip))a.Add("-re");if(continuousBackup)a.AddRange(new[]{"-stream_loop","-1"});if(offset>TimeSpan.Zero&&!IsNetworkInput(clip))a.AddRange(new[]{"-ss",offset.TotalSeconds.ToString(CultureInfo.InvariantCulture)});if(IsNetworkInput(clip)&&Uri.TryCreate(clip,UriKind.Absolute,out var liveUri)&&liveUri.Scheme is "http" or "https")a.AddRange(new[]{"-reconnect","1","-reconnect_streamed","1","-reconnect_on_network_error","1","-reconnect_on_http_error","429,5xx","-reconnect_delay_max","10","-rw_timeout","15000000"});if(IsCaptureInput(clip))a.AddRange(new[]{"-f","dshow","-rtbufsize","256M","-i",clip.Substring(6)});else if(batch){foreach(var f in c.Files){var d=DurationOf(f);if(d<=TimeSpan.Zero){r.BatchTimeline.Clear();break;}r.BatchTimeline.Add((f,d));}var manifest=Path.Combine(directory,"playlist-"+Guid.NewGuid().ToString("N")+".ffconcat");File.WriteAllLines(manifest,new[]{"ffconcat version 1.0"}.Concat(c.Files.Select(f=>"file '"+f.Replace("\\","/")+"'")));a.AddRange(new[]{"-f","concat","-safe","0","-i",manifest});r.Index=c.Files.Count;}else a.AddRange(new[]{"-i",clip});
   var height=c.OutputHeight is 1080 or 2160?c.OutputHeight:720;var width=height*16/9;int G(int v)=> (int)Math.Round(v*height/720.0);int E(int v)=>Math.Max(2,G(v)/2*2);var filter=$"[0:v]scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1[v0]";
   var last="v0";var input=1;
   if((due?.Type=="L-shape image"||due?.Type=="L-shape video")&&File.Exists(due.Value)){a.AddRange(due.Type=="L-shape image"?new[]{"-loop","1","-i",due.Value}:new[]{"-stream_loop","-1","-i",due.Value});var g=Ints(c.LGeometry,new[]{320,0,960,540},0,1280);filter+=$";[v0]scale={E(g[2])}:{E(g[3])}[small];[1:v]scale={width}:{height}[ad];[ad][small]overlay={G(g[0])}:{G(g[1])}:shortest=1[v1]";last="v1";input++;}
-  if(File.Exists(c.Logo)){var animated=new[]{".gif",".mov",".webm",".mp4"}.Contains(Path.GetExtension(c.Logo).ToLowerInvariant());a.AddRange(animated?new[]{"-stream_loop","-1","-i",c.Logo}:new[]{"-loop","1","-i",c.Logo});var geometry=Ints(c.LogoGeometry,new[]{1098,22,160},0,1280);filter+=$";[{input}:v]scale={E(geometry[2])}:-1,format=rgba,colorchannelmixer=aa={c.LogoOpacity.ToString(CultureInfo.InvariantCulture)}[logo];[{last}][logo]overlay={G(geometry[0])}:{G(geometry[1])}:shortest=1[v2]";last="v2";}
+  if(File.Exists(c.Logo)){var animated=new[]{".gif",".mov",".webm",".mp4"}.Contains(Path.GetExtension(c.Logo).ToLowerInvariant());a.AddRange(animated?new[]{"-stream_loop","-1","-i",c.Logo}:new[]{"-loop","1","-i",c.Logo});var geometry=Ints(c.LogoGeometry,new[]{1098,22,160},0,1280);filter+=$";[{input}:v]scale={E(geometry[2])}:-1,format=rgba,colorchannelmixer=aa={c.LogoOpacity.ToString(CultureInfo.InvariantCulture)}[logo];[{last}][logo]overlay={G(geometry[0])}:{G(geometry[1])}:shortest=1[v2]";last="v2";input++;}
   r.LiveTickerPath="";
   var ticker=due?.Type=="Scrolling text"?due.Value:c.Ticker;
   if(!string.IsNullOrWhiteSpace(ticker)){
@@ -338,6 +355,30 @@ public partial class MainWindow : Window {
   }
   if(c.ClockEnabled){var p=Ints(c.ClockGeometry,new[]{1040,620,30},0,1280);var format=c.ClockFormat=="hh:mm:ss tt"?"%I:%M:%S %p":c.ClockFormat=="HH:mm"?"%H:%M": "%H:%M:%S";var clock=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");filter+=$";[{last}]drawtext=fontfile='{EscapeFilter(clock)}':text='%{{localtime\\:{format}}}':expansion=normal:fontcolor=white:fontsize={G(Math.Clamp(p[2],12,96))}:box=1:boxcolor=black@0.55:boxborderw=8:x={G(p[0])}:y={G(p[1])}[clock]";last="clock";}
   if(File.Exists(c.SponsorLogo)){a.AddRange(new[]{"-loop","1","-i",c.SponsorLogo});var p=Ints(c.SponsorGeometry,new[]{20,620,150},0,1280);filter+=$";[{input}:v]scale={E(p[2])}:-1,format=rgba,colorchannelmixer=aa={c.SponsorOpacity.ToString(CultureInfo.InvariantCulture)}[sponsor];[{last}][sponsor]overlay={G(p[0])}:{G(p[1])}:shortest=1[sponsorout]";last="sponsorout";input++;}
+  // Rotate enabled sponsor assets in sequence using the wall-clock phase at encoder start.
+  var sponsors=c.Sponsors.Where(x=>x.Enabled&&File.Exists(x.File)).Take(24).ToArray();
+  var cycle=sponsors.Sum(x=>Math.Clamp(x.Seconds,1,3600));var sponsorStart=0;
+  var phase=cycle>0?(long)(DateTime.UtcNow-DateTime.UnixEpoch).TotalSeconds%cycle:0;
+  for(int si=0;si<sponsors.Length;si++){
+   var item=sponsors[si];var end=sponsorStart+Math.Clamp(item.Seconds,1,3600);
+   var p=Ints(c.SponsorGeometry,new[]{20,620,150},0,1280);var layer="spimg"+si;var output="spout"+si;
+   a.AddRange(new[]{"-loop","1","-i",item.File});
+   filter+=$";[{input}:v]scale={E(Math.Clamp(p[2],20,600))}:-1,format=rgba,colorchannelmixer=aa={Math.Clamp(c.SponsorOpacity,0,1).ToString(CultureInfo.InvariantCulture)}[{layer}];[{last}][{layer}]overlay={G(p[0])}:{G(p[1])}:shortest=1:enable='gte(mod(t+{phase},{cycle}),{sponsorStart})*lt(mod(t+{phase},{cycle}),{end})'[{output}]";
+   last=output;input++;sponsorStart=end;
+  }
+  if(c.WatermarkMode=="Image"&&File.Exists(c.WatermarkValue)){
+   var p=Ints(c.WatermarkGeometry,new[]{480,300,180},0,1280);
+   a.AddRange(new[]{"-loop","1","-i",c.WatermarkValue});
+   filter+=$";[{input}:v]scale={E(Math.Clamp(p[2],10,1280))}:-1,format=rgba,colorchannelmixer=aa={Math.Clamp(c.WatermarkOpacity,0,1).ToString(CultureInfo.InvariantCulture)}[wmimage];[{last}][wmimage]overlay={G(p[0])}:{G(p[1])}:shortest=1[wmout]";last="wmout";input++;
+  }else if(c.WatermarkMode=="Text"&&!string.IsNullOrWhiteSpace(c.WatermarkValue)){
+   var p=Ints(c.WatermarkGeometry,new[]{480,300,36},0,1280);var wm=Path.Combine(directory,"watermark-"+Guid.NewGuid().ToString("N")+".txt");File.WriteAllText(wm,c.WatermarkValue);var font=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf");
+   filter+=$";[{last}]drawtext=fontfile='{EscapeFilter(font)}':textfile='{EscapeFilter(wm)}':expansion=none:fontcolor=white@{Math.Clamp(c.WatermarkOpacity,0,1).ToString(CultureInfo.InvariantCulture)}:fontsize={G(Math.Clamp(p[2],12,200))}:x={G(p[0])}:y={G(p[1])}[wmtext]";last="wmtext";
+  }
+  foreach(var warning in new[]{(c.SmokeWarning,c.SmokeWarningFile,"smoke",20),(c.DrinkWarning,c.DrinkWarningFile,"drink",250)}){
+   if(!warning.Item1||!File.Exists(warning.Item2))continue;
+   a.AddRange(new[]{"-loop","1","-i",warning.Item2});var n=warning.Item3;
+   filter+=$";[{input}:v]scale={E(220)}:-1[warn{n}];[{last}][warn{n}]overlay={G(warning.Item4)}:H-h-{G(75)}:shortest=1[warnout{n}]";last="warnout"+n;input++;
+  }
   if(c.VideoBorderEnabled){var color=c.VideoBorderStyle switch{"News Red"=>"0xC92A43","Sports Blue"=>"0x1976D2","White"=>"white",_=>"0xD4AF37"};filter+=$";[{last}]drawbox=x=0:y=0:w={width}:h={height}:color={color}:t={G(8)}[border]";last="border";}
   r.LiveLowerPath="";
   if(!string.IsNullOrWhiteSpace(c.LowerThird)){
