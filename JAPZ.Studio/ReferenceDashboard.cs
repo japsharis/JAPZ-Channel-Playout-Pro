@@ -19,7 +19,7 @@ public partial class MainWindow {
   void Put(Grid g,UIElement e,int row,int col){Grid.SetRow(e,row);Grid.SetColumn(e,col);g.Children.Add(e);}
   void Move(Panel p,FrameworkElement x){Detach(x);p.Children.Add(x);}
   var root=new Grid{Background=dark};root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(46,GridUnitType.Star)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(54,GridUnitType.Star)});
-  var top=new DockPanel{Background=surface,LastChildFill=true};var brand=Label("JAPZ CHANNEL PLAYOUT PRO / V6",16);DockPanel.SetDock(brand,Dock.Left);top.Children.Add(brand);var ch=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(ch,Dock.Right);top.Children.Add(ch);ch.Children.Add(Label("CHANNEL"));Move(ch,Channels);Channels.Width=170;Move(ch,Clock);Clock.Foreground=Brushes.White;Clock.FontSize=15;ch.Children.Add(Cmd("+",NewChannel_Click));var settingsButton=Cmd("⚙ SETTINGS",(_,_)=>ShowDashboardSettings());settingsButton.Background=new SolidColorBrush(Color.FromRgb(138,102,35));ch.Children.Add(settingsButton);Detach(menu);top.Children.Add(menu);Put(root,top,0,0);
+  var top=new DockPanel{Background=surface,LastChildFill=true};var brand=Label("JAPZ CHANNEL PLAYOUT PRO / V6",16);DockPanel.SetDock(brand,Dock.Left);top.Children.Add(brand);var ch=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(ch,Dock.Right);top.Children.Add(ch);ch.Children.Add(Label("CHANNEL"));Move(ch,Channels);Channels.Width=170;Move(ch,Clock);Clock.Foreground=Brushes.White;Clock.FontSize=15;ch.Children.Add(Cmd("+",NewChannel_Click));Detach(menu);top.Children.Add(menu);Put(root,top,0,0);
   var upper=new Grid();upper.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(31,GridUnitType.Star)});upper.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(35,GridUnitType.Star)});upper.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(34,GridUnitType.Star)});Put(root,upper,1,0);
   var status=new DockPanel{LastChildFill=true};var st=new StackPanel();DockPanel.SetDock(st,Dock.Top);status.Children.Add(st);
   var statusRow=new StackPanel{Orientation=Orientation.Horizontal};st.Children.Add(statusRow);statusRow.Children.Add(Label("PLAYOUT STATUS",14));Move(statusRow,FooterStatus);FooterStatus.Foreground=Brushes.LightGreen;
@@ -41,6 +41,7 @@ public partial class MainWindow {
   overview.Content=new ScrollViewer{Content=settingsList,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
   settings.Items.Add(overview);
   void ShowDashboardSettings(){bottom.SelectedItem=config;settings.SelectedItem=overview;}
+  var settingsButton=Cmd("⚙ SETTINGS",(_,_)=>ShowDashboardSettings());settingsButton.Background=new SolidColorBrush(Color.FromRgb(138,102,35));ch.Children.Add(settingsButton);
   void Section(string title,params (string Name,RoutedEventHandler Action)[] entries){
     settingsList.Children.Add(Label(title,15));var buttons=new WrapPanel();settingsList.Children.Add(buttons);
     foreach(var entry in entries)buttons.Children.Add(Cmd(entry.Name,entry.Action));
