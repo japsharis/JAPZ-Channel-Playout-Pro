@@ -14,12 +14,12 @@ public partial class MainWindow {
   var dark=new SolidColorBrush(Color.FromRgb(20,21,23));var surface=new SolidColorBrush(Color.FromRgb(31,32,34));var line=new SolidColorBrush(Color.FromRgb(91,94,98));
   void Detach(FrameworkElement x){if(x.Parent is Panel p)p.Children.Remove(x);else if(x.Parent is Decorator d)d.Child=null;else if(x.Parent is ContentControl c)c.Content=null;}
   TextBlock Label(string text,double size=12)=>new TextBlock{Text=text,Foreground=Brushes.White,FontSize=size,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,2,4,2)};
-  Button Cmd(string title,RoutedEventHandler handler){var b=new Button{Content=title,Background=surface,Foreground=Brushes.White,BorderBrush=line,Margin=new Thickness(1),Padding=new Thickness(5,4),FontWeight=FontWeights.SemiBold};b.Click+=handler;return b;}
+  Button Cmd(string title,RoutedEventHandler handler){var b=new Button{Content=title,Background=surface,Foreground=Brushes.White,BorderBrush=line,Margin=new Thickness(1),Padding=new Thickness(5,4,5,4),FontWeight=FontWeights.SemiBold};b.Click+=handler;return b;}
   Border Frame(UIElement child)=>new Border{Child=child,Background=dark,BorderBrush=line,BorderThickness=new Thickness(1),Margin=new Thickness(2),Padding=new Thickness(3)};
   void Put(Grid g,UIElement e,int row,int col){Grid.SetRow(e,row);Grid.SetColumn(e,col);g.Children.Add(e);}
   void Move(Panel p,FrameworkElement x){Detach(x);p.Children.Add(x);}
   var root=new Grid{Background=dark};root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(46,GridUnitType.Star)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(54,GridUnitType.Star)});
-  var top=new DockPanel{Background=surface,LastChildFill=true};var brand=Label("JAPZ CHANNEL PLAYOUT PRO / V6",16);DockPanel.SetDock(brand,Dock.Left);top.Children.Add(brand);var ch=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(ch,Dock.Right);top.Children.Add(ch);ch.Children.Add(Label("CHANNEL"));Move(ch,Channels);Channels.Width=170;Move(ch,Clock);Clock.Foreground=Brushes.White;Clock.FontSize=15;ch.Children.Add(Cmd("+",NewChannel_Click));Detach(menu);top.Children.Add(menu);Put(root,top,0,0);
+  var top=new DockPanel{Background=surface,LastChildFill=true};var brand=Label("JAPZ CHANNEL PLAYOUT PRO / V6",16);DockPanel.SetDock(brand,Dock.Left);top.Children.Add(brand);var ch=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(ch,Dock.Right);top.Children.Add(ch);ch.Children.Add(Label("CHANNEL"));Move(ch,Channels);Channels.Width=170;Move(ch,Clock);Clock.Foreground=Brushes.White;Clock.FontSize=15;ch.Children.Add(Cmd("+",NewChannel_Click));var settingsButton=Cmd("⚙ SETTINGS",(_,_)=>ShowDashboardSettings());settingsButton.Background=new SolidColorBrush(Color.FromRgb(138,102,35));ch.Children.Add(settingsButton);Detach(menu);top.Children.Add(menu);Put(root,top,0,0);
   var upper=new Grid();upper.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(31,GridUnitType.Star)});upper.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(35,GridUnitType.Star)});upper.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(34,GridUnitType.Star)});Put(root,upper,1,0);
   var status=new DockPanel{LastChildFill=true};var st=new StackPanel();DockPanel.SetDock(st,Dock.Top);status.Children.Add(st);
   var statusRow=new StackPanel{Orientation=Orientation.Horizontal};st.Children.Add(statusRow);statusRow.Children.Add(Label("PLAYOUT STATUS",14));Move(statusRow,FooterStatus);FooterStatus.Foreground=Brushes.LightGreen;
@@ -36,8 +36,22 @@ public partial class MainWindow {
   var instant=new TabItem{Header="Instant Play List"};var current=new TabItem{Header="Current Play List"};var flash=new TabItem{Header="Flash News"};var lshape=new TabItem{Header="L Shape Ads"};var config=new TabItem{Header="Settings / Output"};bottom.Items.Add(instant);bottom.Items.Add(current);bottom.Items.Add(flash);bottom.Items.Add(lshape);bottom.Items.Add(config);
   Detach(settings);config.Content=settings;
   void OpenSettings(int tab){bottom.SelectedItem=config;settings.SelectedIndex=tab;}
+  var overview=new TabItem{Header="All Settings"};
+  var settingsList=new StackPanel{Margin=new Thickness(12),Background=dark};
+  overview.Content=new ScrollViewer{Content=settingsList,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+  settings.Items.Add(overview);
+  void ShowDashboardSettings(){bottom.SelectedItem=config;settings.SelectedItem=overview;}
+  void Section(string title,params (string Name,RoutedEventHandler Action)[] entries){
+    settingsList.Children.Add(Label(title,15));var buttons=new WrapPanel();settingsList.Children.Add(buttons);
+    foreach(var entry in entries)buttons.Children.Add(Cmd(entry.Name,entry.Action));
+  }
+  Section("OUTPUT & DISPLAY",("Select output type",SelectDashboardOutput),("HDMI display",(_,_)=>{if(EnsureStoppedForOutput())SelectHdmiDisplay_Click(this,new RoutedEventArgs());}),("Resolution: HD / FHD / 4K",ConfigureResolution_Click),("Encoder / bitrate / FPS",ConfigureEncoding_Click),("Full channel settings",(_,_)=>OpenSettings(0)),("Test encoder",TestEncoder_Click),("DeckLink / SDI diagnostics",DeckLinkCompatibility_Click));
+  Section("GRAPHICS & AUDIO",("Audio / volume / mute",(_,_)=>OpenSettings(0)),("Graphics configuration",(_,_)=>OpenSettings(1)),("Graphics studio",EnterpriseGraphics_Click),("L-shape editor",VisualLShape_Click),("Lower third",ConfigureLowerThird_Click));
+  Section("SCHEDULING & RECOVERY",("Scheduler settings",(_,_)=>OpenSettings(2)),("Programme scheduler",EnterpriseScheduler_Click),("Failover configuration",ConfigureFailoverDelay_Click),("Primary retry",ConfigurePrimaryRetry_Click),("Continuous playlist",ToggleContinuousPlaylist_Click),("Media normalization",NormalizeMedia_Click));
+  Section("SYSTEM & MONITORING",("Monitoring settings",(_,_)=>OpenSettings(3)),("Channel monitoring",EnterpriseMonitor_Click),("User management",ManageAccounts_Click),("Backup configuration",BackupConfig_Click),("Restore configuration",RestoreConfig_Click),("Activity log",Logs_Click));
+  settingsList.Children.Add(Cmd("BACK TO PLAYOUT",(_,_)=>bottom.SelectedItem=instant));
   var right=new DockPanel{LastChildFill=true};var logo=Label("JAPZ / BROADCASTING SOFTWARE",20);logo.Foreground=Brushes.Gold;DockPanel.SetDock(logo,Dock.Top);right.Children.Add(logo);
-  var footer=new WrapPanel();DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);footer.Children.Add(Cmd("SETTING",(_,_)=>OpenSettings(0)));footer.Children.Add(Cmd("LIVE",TakeLiveInput_Click));footer.Children.Add(Cmd("SCHEDULER",EnterpriseScheduler_Click));footer.Children.Add(Cmd("MULTI-CHANNEL",EnterpriseMonitor_Click));
+  var footer=new WrapPanel();DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);footer.Children.Add(Cmd("⚙ SETTINGS",(_,_)=>ShowDashboardSettings()));footer.Children.Add(Cmd("LIVE",TakeLiveInput_Click));footer.Children.Add(Cmd("SCHEDULER",EnterpriseScheduler_Click));footer.Children.Add(Cmd("MULTI-CHANNEL",EnterpriseMonitor_Click));
   var gfx=new System.Windows.Controls.Primitives.UniformGrid{Columns=4};right.Children.Add(gfx);
   void Graphic(string title,RoutedEventHandler action)=>gfx.Children.Add(Cmd(title,action));
   void NotReady(string title){var b=Cmd(title,(_,_)=>{});b.IsEnabled=false;b.ToolTip="Not implemented as an independent broadcast layer";ToolTipService.SetShowOnDisabled(b,true);gfx.Children.Add(b);}
@@ -60,5 +74,42 @@ public partial class MainWindow {
   flash.Content=new StackPanel{Children={Label("FLASH NEWS / SCROLLING TEXT"),Cmd("EDIT SCROLLING TEXT",(_,_)=>OpenSettings(0)),Cmd("UPDATE LIVE TICKER",LiveTicker_Click),Cmd("LIVE LOWER THIRD",LiveLowerThird_Click)}};
   lshape.Content=new StackPanel{Children={Label("L SHAPE ADS"),Cmd("VISUAL L-SHAPE EDITOR",VisualLShape_Click),Cmd("SCHEDULE AD",(_,_)=>OpenSettings(2))}};
   Content=root;
+ }
+ bool EnsureStoppedForOutput(){
+  if(!CanConfigure()||selected==null)return false;
+  if(running.ContainsKey(selected)){MessageBox.Show("Stop this channel before changing its output destination.");return false;}
+  return true;
+ }
+ void SelectDashboardOutput(object sender,RoutedEventArgs e){
+  if(!EnsureStoppedForOutput())return;
+  var channel=selected!;
+  var p=new StackPanel{Margin=new Thickness(18)};
+  p.Children.Add(new TextBlock{Text="Output type for "+channel.Name,FontWeight=FontWeights.Bold});
+  var type=new ComboBox{ItemsSource=new[]{"HDMI","RTMP / RTMPS","SRT","HLS file","UDP"},Margin=new Thickness(0,8,0,8)};
+  var url=new TextBox{Text=OutputUrl.Text,Margin=new Thickness(0,4,0,8)};
+  var tip=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,4,0,8)};
+  p.Children.Add(type);p.Children.Add(tip);p.Children.Add(url);
+  var save=new Button{Content="APPLY OUTPUT"};p.Children.Add(save);
+  var w=new Window{Owner=this,Title="JAPZ | Output selection",Width=590,SizeToContent=SizeToContent.Height,Content=p,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+  type.SelectionChanged+=(_,_)=>{
+   var t=type.SelectedIndex;url.IsEnabled=t!=0;
+   tip.Text=t switch{0=>"Select the Windows display on the next screen.",1=>"Enter an rtmp:// or rtmps:// streaming endpoint.",2=>"Enter an srt:// destination.",3=>"Enter an absolute local path ending in .m3u8.",_=>"Enter a udp:// unicast or multicast destination."};
+   save.Content=t==0?"SELECT HDMI DISPLAY":"APPLY OUTPUT";
+  };
+  var previous=OutputUrl.Text.Trim();
+  type.SelectedIndex=previous.StartsWith("hdmi://",StringComparison.OrdinalIgnoreCase)?0:previous.StartsWith("rtmp",StringComparison.OrdinalIgnoreCase)?1:previous.StartsWith("srt://",StringComparison.OrdinalIgnoreCase)?2:previous.EndsWith(".m3u8",StringComparison.OrdinalIgnoreCase)?3:4;
+  save.Click+=(_,_)=>{
+   if(!ReferenceEquals(channel,selected)||!EnsureStoppedForOutput())return;
+   if(type.SelectedIndex==0){w.Close();SelectHdmiDisplay_Click(sender,e);return;}
+   var value=url.Text.Trim();bool valid=type.SelectedIndex switch{
+    1=>(value.StartsWith("rtmp://",StringComparison.Ordinal)||value.StartsWith("rtmps://",StringComparison.Ordinal))&&Uri.TryCreate(value,UriKind.Absolute,out _),
+    2=>value.StartsWith("srt://",StringComparison.Ordinal)&&Uri.TryCreate(value,UriKind.Absolute,out _),
+    3=>System.IO.Path.IsPathFullyQualified(value)&&value.EndsWith(".m3u8",StringComparison.OrdinalIgnoreCase),
+    4=>value.StartsWith("udp://",StringComparison.Ordinal)&&Uri.TryCreate(value,UriKind.Absolute,out _),
+    _=>false};
+   if(!valid){MessageBox.Show("Enter a valid destination for the selected output type.");return;}
+   OutputUrl.Text=value;Save_Click(sender,e);w.Close();
+  };
+  w.ShowDialog();
  }
 }
