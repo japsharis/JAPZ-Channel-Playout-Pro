@@ -1,0 +1,64 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+namespace JAPZ.Studio;
+public partial class MainWindow {
+ void BuildReferenceDashboard(Menu menu){
+  if(Content is not Grid original)return;
+  var middle=original.Children.OfType<Grid>().FirstOrDefault(g=>Grid.GetRow(g)==1);
+  var settingsHost=middle?.Children.OfType<Border>().FirstOrDefault(b=>Grid.GetColumn(b)==2);
+  if(settingsHost?.Child is not TabControl settings)return;
+  var dark=new SolidColorBrush(Color.FromRgb(20,21,23));var surface=new SolidColorBrush(Color.FromRgb(31,32,34));var line=new SolidColorBrush(Color.FromRgb(91,94,98));
+  void Detach(FrameworkElement x){if(x.Parent is Panel p)p.Children.Remove(x);else if(x.Parent is Decorator d)d.Child=null;else if(x.Parent is ContentControl c)c.Content=null;}
+  TextBlock Label(string text,double size=12)=>new TextBlock{Text=text,Foreground=Brushes.White,FontSize=size,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,2,4,2)};
+  Button Cmd(string title,RoutedEventHandler handler){var b=new Button{Content=title,Background=surface,Foreground=Brushes.White,BorderBrush=line,Margin=new Thickness(1),Padding=new Thickness(5,4),FontWeight=FontWeights.SemiBold};b.Click+=handler;return b;}
+  Border Frame(UIElement child)=>new Border{Child=child,Background=dark,BorderBrush=line,BorderThickness=new Thickness(1),Margin=new Thickness(2),Padding=new Thickness(3)};
+  void Put(Grid g,UIElement e,int row,int col){Grid.SetRow(e,row);Grid.SetColumn(e,col);g.Children.Add(e);}
+  void Move(Panel p,FrameworkElement x){Detach(x);p.Children.Add(x);}
+  var root=new Grid{Background=dark};root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(46,GridUnitType.Star)});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(54,GridUnitType.Star)});
+  var top=new DockPanel{Background=surface,LastChildFill=true};var brand=Label("JAPZ CHANNEL PLAYOUT PRO / V6",16);DockPanel.SetDock(brand,Dock.Left);top.Children.Add(brand);var ch=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(ch,Dock.Right);top.Children.Add(ch);ch.Children.Add(Label("CHANNEL"));Move(ch,Channels);Channels.Width=170;Move(ch,Clock);Clock.Foreground=Brushes.White;Clock.FontSize=15;ch.Children.Add(Cmd("+",NewChannel_Click));Detach(menu);top.Children.Add(menu);Put(root,top,0,0);
+  var upper=new Grid();upper.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(31,GridUnitType.Star)});upper.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(35,GridUnitType.Star)});upper.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(34,GridUnitType.Star)});Put(root,upper,1,0);
+  var status=new DockPanel{LastChildFill=true};var st=new StackPanel();DockPanel.SetDock(st,Dock.Top);status.Children.Add(st);
+  var statusRow=new StackPanel{Orientation=Orientation.Horizontal};st.Children.Add(statusRow);statusRow.Children.Add(Label("PLAYOUT STATUS",14));Move(statusRow,FooterStatus);FooterStatus.Foreground=Brushes.LightGreen;
+  st.Children.Add(Label("Current programme"));Move(st,NowPlaying);NowPlaying.Foreground=Brushes.White;NowPlaying.TextWrapping=TextWrapping.Wrap;
+  st.Children.Add(Label("Programme timing"));Move(st,Elapsed);Elapsed.Foreground=Brushes.White;Elapsed.FontSize=15;
+  st.Children.Add(Label("Next programme schedule",14));Detach(Events);Events.Background=surface;Events.Foreground=Brushes.White;status.Children.Add(Events);Put(upper,Frame(status),0,0);
+  var player=new Grid();player.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});player.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+  var screen=new Grid{Background=Brushes.Black};screen.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(17)});screen.ColumnDefinitions.Add(new ColumnDefinition());screen.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(17)});
+  Detach(LeftMeter);Detach(RightMeter);foreach(var meter in new[]{LeftMeter,RightMeter}){meter.Orientation=Orientation.Vertical;meter.Width=13;meter.Height=double.NaN;meter.Margin=new Thickness(1);meter.Foreground=Brushes.LimeGreen;meter.Background=surface;}
+  Put(screen,LeftMeter,0,0);Put(screen,RightMeter,0,2);Detach(ProgramFrame);Detach(Preview);Put(screen,ProgramFrame,0,1);Put(screen,Preview,0,1);Preview.Visibility=Visibility.Collapsed;Put(player,screen,0,0);
+  var transport=new StackPanel();var mode=new WrapPanel();var previewToggle=new CheckBox{Content="Preview",Foreground=Brushes.White,Margin=new Thickness(4),VerticalAlignment=VerticalAlignment.Center};mode.Children.Add(previewToggle);previewToggle.Checked+=(_,_)=>{Preview.Visibility=Visibility.Visible;ProgramFrame.Visibility=Visibility.Collapsed;};previewToggle.Unchecked+=(_,_)=>{Preview.Visibility=Visibility.Collapsed;ProgramFrame.Visibility=Visibility.Visible;};mode.Children.Add(Cmd("PREVIEW",(o,e)=>{previewToggle.IsChecked=true;Preview_Click(o,e);}));mode.Children.Add(Cmd("FULL SCREEN",ProgramFull_Click));Move(mode,LoopPlaylist);transport.Children.Add(mode);Move(transport,PreviewSeek);
+  var controls=new WrapPanel();controls.Children.Add(Cmd("PLAY / ON AIR",Start_Click));controls.Children.Add(Cmd("STOP",Stop_Click));controls.Children.Add(Cmd("NEXT",Next_Click));controls.Children.Add(Cmd("PREVIEW PAUSE",Pause_Click));controls.Children.Add(Cmd("PREVIEW RESUME",Resume_Click));controls.Children.Add(Cmd("PREVIEW STOP",PreviewStop_Click));controls.Children.Add(Cmd("EMERGENCY",Emergency_Click));transport.Children.Add(controls);Put(player,transport,1,0);Put(upper,Frame(player),0,1);
+  var bottom=new TabControl{Background=surface,Margin=new Thickness(2)};Put(root,bottom,2,0);
+  var instant=new TabItem{Header="Instant Play List"};var current=new TabItem{Header="Current Play List"};var flash=new TabItem{Header="Flash News"};var lshape=new TabItem{Header="L Shape Ads"};var config=new TabItem{Header="Settings / Output"};bottom.Items.Add(instant);bottom.Items.Add(current);bottom.Items.Add(flash);bottom.Items.Add(lshape);bottom.Items.Add(config);
+  Detach(settings);config.Content=settings;
+  void OpenSettings(int tab){bottom.SelectedItem=config;settings.SelectedIndex=tab;}
+  var right=new DockPanel{LastChildFill=true};var logo=Label("JAPZ / BROADCASTING SOFTWARE",20);logo.Foreground=Brushes.Gold;DockPanel.SetDock(logo,Dock.Top);right.Children.Add(logo);
+  var footer=new WrapPanel();DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);footer.Children.Add(Cmd("SETTING",(_,_)=>OpenSettings(0)));footer.Children.Add(Cmd("LIVE",TakeLiveInput_Click));footer.Children.Add(Cmd("SCHEDULER",EnterpriseScheduler_Click));footer.Children.Add(Cmd("MULTI-CHANNEL",EnterpriseMonitor_Click));
+  var gfx=new System.Windows.Controls.Primitives.UniformGrid{Columns=4};right.Children.Add(gfx);
+  void Graphic(string title,RoutedEventHandler action)=>gfx.Children.Add(Cmd(title,action));
+  void NotReady(string title){var b=Cmd(title,(_,_)=>{});b.IsEnabled=false;b.ToolTip="Not implemented as an independent broadcast layer";ToolTipService.SetShowOnDisabled(b,true);gfx.Children.Add(b);}
+  Graphic("Channel Logo",EnterpriseGraphics_Click);Graphic("Sponsor Logo",(_,_)=>OpenSettings(1));NotReady("Co Sponsor Logo");NotReady("Sponsor Video");
+  Graphic("Bottom Scrolling",(_,_)=>OpenSettings(0));NotReady("Top Scrolling");Graphic("Spl 1 Scroll",(_,_)=>OpenSettings(0));NotReady("Spl 2 Scroll");
+  NotReady("Watermark");Graphic("Digital Clock",(_,_)=>OpenSettings(1));NotReady("Score Board");Graphic("Track Title / Lower Third",ConfigureLowerThird_Click);
+  Graphic("Video Border",(_,_)=>OpenSettings(1));NotReady("Browser");NotReady("Don't Smoke");NotReady("Up Coming");
+  Put(upper,Frame(right),0,2);
+  var work=new Grid();work.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(30,GridUnitType.Star)});work.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(70,GridUnitType.Star)});instant.Content=work;
+  var media=new DockPanel{LastChildFill=true};var libraryHeader=new StackPanel();DockPanel.SetDock(libraryHeader,Dock.Top);media.Children.Add(libraryHeader);libraryHeader.Children.Add(Label("MEDIA FILES",14));var imports=new WrapPanel();imports.Children.Add(Cmd("IMPORT FILES",Import_Click));imports.Children.Add(Cmd("IMPORT FOLDER",Folder_Click));imports.Children.Add(Cmd("ADD TRACK",AddLibrary_Click));libraryHeader.Children.Add(imports);Move(libraryHeader,LibrarySearch);Detach(Library);Library.Height=double.NaN;Library.Background=surface;Library.Foreground=Brushes.White;media.Children.Add(Library);Put(work,Frame(media),0,0);
+  var queue=new DockPanel{LastChildFill=true};var actions=new StackPanel();DockPanel.SetDock(actions,Dock.Right);queue.Children.Add(actions);actions.Children.Add(Cmd("ADD",AddLibrary_Click));actions.Children.Add(Cmd("REMOVE",Remove_Click));actions.Children.Add(Cmd("UP",Up_Click));actions.Children.Add(Cmd("DOWN",Down_Click));actions.Children.Add(Cmd("PREVIEW",(o,e)=>{previewToggle.IsChecked=true;Preview_Click(o,e);}));actions.Children.Add(Cmd("NEXT",Next_Click));actions.Children.Add(Cmd("LOOP",(_,_)=>LoopPlaylist.IsChecked=LoopPlaylist.IsChecked!=true));
+  var listHost=new DockPanel{LastChildFill=true};queue.Children.Add(listHost);
+  var head=new Grid();var widths=new[]{3.0,1.0,1.1,1.4,1.4,3.0};foreach(var w in widths)head.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(w,GridUnitType.Star)});var labels=new[]{"File Name","Type","Duration","Start Time","End Time","File Path"};for(int i=0;i<labels.Length;i++)Put(head,Label(labels[i]),0,i);DockPanel.SetDock(head,Dock.Top);listHost.Children.Add(head);
+  Detach(Playlist);Playlist.Background=surface;Playlist.Foreground=Brushes.White;Playlist.HorizontalContentAlignment=HorizontalAlignment.Stretch;listHost.Children.Add(Playlist);
+  var template=new FrameworkElementFactory(typeof(Grid));var cols=new FrameworkElementFactory(typeof(StackPanel));cols.SetValue(StackPanel.OrientationProperty,Orientation.Horizontal);
+  void Cell(string binding,string format,double width,string? literal=null){var f=new FrameworkElementFactory(typeof(TextBlock));f.SetValue(TextBlock.WidthProperty,width);f.SetValue(TextBlock.MarginProperty,new Thickness(3,2,3,2));f.SetValue(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis);if(literal!=null)f.SetValue(TextBlock.TextProperty,literal);else f.SetBinding(TextBlock.TextProperty,new Binding(binding){StringFormat=format});cols.AppendChild(f);}
+  Cell("Name","{0}",205);Cell("","",60,"Track");Cell("Duration",@"{0:hh\:mm\:ss}",85);Cell("Start","{0:HH:mm:ss}",90);Cell("EndEstimate","{0:HH:mm:ss}",90);Cell("Path","{0}",250);template.AppendChild(cols);Playlist.ItemTemplate=new DataTemplate{VisualTree=template};Put(work,Frame(queue),0,1);
+  // Both playlist tabs display the same selected channel, not separate queues.
+  current.Content=new StackPanel{Children={Label("Current channel playlist is shared with Instant Play List."),Cmd("OPEN CURRENT QUEUE",(_,_)=>bottom.SelectedItem=instant),Cmd("PROGRAMME OUTCOMES",ProgrammeOutcomes_Click)}};
+  flash.Content=new StackPanel{Children={Label("FLASH NEWS / SCROLLING TEXT"),Cmd("EDIT SCROLLING TEXT",(_,_)=>OpenSettings(0)),Cmd("UPDATE LIVE TICKER",LiveTicker_Click),Cmd("LIVE LOWER THIRD",LiveLowerThird_Click)}};
+  lshape.Content=new StackPanel{Children={Label("L SHAPE ADS"),Cmd("VISUAL L-SHAPE EDITOR",VisualLShape_Click),Cmd("SCHEDULE AD",(_,_)=>OpenSettings(2))}};
+  Content=root;
+ }
+}
