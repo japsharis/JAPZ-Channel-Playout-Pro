@@ -38,6 +38,11 @@ public partial class MainWindow {
   var opacity=new Slider{Minimum=0,Maximum=1,Value=Number(LogoOpacity.Text,1,0,1),Width=400};
   double x=g[0]/2.0,y=g[1]/2.0;
   void Draw(){marker.Width=size.Value/2;marker.Height=marker.Width;image.Opacity=opacity.Value;x=Math.Clamp(x,0,640-marker.Width);y=Math.Clamp(y,0,360-marker.Height);Canvas.SetLeft(marker,x);Canvas.SetTop(marker,y);}
+  bool dragging=false;System.Windows.Point dragOffset=new();
+  marker.MouseLeftButtonDown+=(_,a)=>{dragOffset=a.GetPosition(marker);dragging=true;marker.CaptureMouse();a.Handled=true;};
+  marker.MouseMove+=(_,a)=>{if(!dragging)return;var p=a.GetPosition(canvas);x=p.X-dragOffset.X;y=p.Y-dragOffset.Y;Draw();};
+  marker.MouseLeftButtonUp+=(_,a)=>{dragging=false;marker.ReleaseMouseCapture();a.Handled=true;};
+  marker.LostMouseCapture+=(_,_)=>dragging=false;
   canvas.MouseLeftButtonDown+=(_,a)=>{var p=a.GetPosition(canvas);x=p.X;y=p.Y;Draw();};
   size.ValueChanged+=(_,_)=>Draw();opacity.ValueChanged+=(_,_)=>Draw();
   var presets=new ComboBox{Margin=new Thickness(0,4,0,8),ItemsSource=new[]{"Custom","Top right — channel bug","Top left — news","Bottom right — sports","Bottom left — music","Centered — watermark"},SelectedIndex=0};
@@ -45,9 +50,12 @@ public partial class MainWindow {
   var safe=new CheckBox{Content="Show title-safe guides",Margin=new Thickness(0,4,0,8)};
   var guide=new Border{Width=576,Height=324,BorderBrush=Brushes.Gold,BorderThickness=new Thickness(1),IsHitTestVisible=false,Visibility=Visibility.Collapsed};Canvas.SetLeft(guide,32);Canvas.SetTop(guide,18);canvas.Children.Add(guide);
   safe.Checked+=(_,_)=>guide.Visibility=Visibility.Visible;safe.Unchecked+=(_,_)=>guide.Visibility=Visibility.Collapsed;
+  var newLogo=new Button{Content="BROWSE CHANNEL LOGO"};
+  string file=LogoPath.Text;
+  newLogo.Click+=(_,_)=>{var d=new Microsoft.Win32.OpenFileDialog{Filter="Logo images|*.png;*.jpg;*.jpeg;*.bmp"};if(d.ShowDialog()!=true)return;try{var bm=new BitmapImage();bm.BeginInit();bm.CacheOption=BitmapCacheOption.OnLoad;bm.UriSource=new Uri(d.FileName);bm.EndInit();image.Source=bm;file=d.FileName;}catch(Exception ex){MessageBox.Show(ex.Message);}};
   var save=new Button{Content="APPLY GRAPHICS TO CHANNEL",Padding=new Thickness(12),Margin=new Thickness(0,12,0,0)};
-  var w=new Window{Title="JAPZ V5 | Graphics Studio",Width=780,Height=740,Owner=this,Content=panel};
-  save.Click+=(_,_)=>{LogoGeometry.Text=$"{(int)(x*2)},{(int)(y*2)},{(int)size.Value}";LogoOpacity.Text=opacity.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);Save_Click(sender,e);w.Close();};
-  panel.Children.Add(new TextBlock{Text="LOGO COMPOSITION · 1280 × 720",FontSize=20,Margin=new Thickness(0,0,0,12)});panel.Children.Add(canvas);panel.Children.Add(presets);panel.Children.Add(safe);panel.Children.Add(new TextBlock{Text="Logo width"});panel.Children.Add(size);panel.Children.Add(new TextBlock{Text="Logo opacity"});panel.Children.Add(opacity);panel.Children.Add(save);Draw();w.ShowDialog();
+  var w=new Window{Title="JAPZ V6 | Channel logo editor",Width=780,Height=740,Owner=this,Content=panel};
+  save.Click+=(_,_)=>{LogoPath.Text=file;LogoGeometry.Text=$"{(int)(x*2)},{(int)(y*2)},{(int)size.Value}";LogoOpacity.Text=opacity.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);Save_Click(sender,e);w.Close();};
+  panel.Children.Add(new TextBlock{Text="LOGO COMPOSITION · 1280 × 720",FontSize=20,Margin=new Thickness(0,0,0,12)});panel.Children.Add(canvas);panel.Children.Add(newLogo);panel.Children.Add(presets);panel.Children.Add(safe);panel.Children.Add(new TextBlock{Text="Logo width"});panel.Children.Add(size);panel.Children.Add(new TextBlock{Text="Logo opacity"});panel.Children.Add(opacity);panel.Children.Add(save);Draw();w.ShowDialog();
  }
 }
